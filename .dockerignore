@@ -7,8 +7,10 @@ __pycache__
 .pytest_cache
 data/*.db
 data/*.db-*
+frontend/node_modules
+src/static/dist
+docs
 presentation
 tests
-evals
 *.log
 .DS_Store

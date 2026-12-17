@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from src.audit_service import record_audit
 from src.auth import (
     assert_building_access,
     get_accessible_building_ids,
@@ -81,11 +82,100 @@ def reassign_building_manager(
             "UPDATE buildings SET manager_id = ? WHERE building_id = ?",
             (req.manager_id, building_id),
         )
+        record_audit(
+            conn,
+            user=owner,
+            action="MANAGER_REASSIGNED",
+            entity_type="Building",
+            entity_id=building_id,
+            building_id=building_id,
+            summary=f"Reassigned {bld['name']} ({building_id}) to {mgr['full_name']}.",
+            details={"previous_manager_id": bld["manager_id"], "new_manager_id": req.manager_id},
+        )
     return {
         "building_id": building_id,
         "building_name": bld["name"],
         "new_manager": dict(mgr),
         "updated_by": owner["full_name"],
+    }
+
+
+@router.get("/rooms/{room_id}/detail")
+def get_room_detail(
+    room_id: str, user: dict[str, Any] = Depends(get_current_user)
+) -> dict[str, Any]:
+    """Full room slide-over drawer payload: room status, active lease, invoices/payments, maintenance."""
+    with get_connection() as conn:
+        room = conn.execute(
+            """
+            SELECT r.*, b.name AS building_name, b.district, b.manager_id
+            FROM rooms r
+            JOIN buildings b ON b.building_id = r.building_id
+            WHERE r.room_id = ?
+            """,
+            (room_id,),
+        ).fetchone()
+        if not room:
+            raise HTTPException(status_code=404, detail=f"Room '{room_id}' not found.")
+        assert_building_access(conn, user, room["building_id"])
+
+        active_lease = conn.execute(
+            """
+            SELECT a.*, t.full_name AS tenant_name, t.email AS tenant_email,
+                   t.phone AS tenant_phone, t.nationality, t.id_reference
+            FROM rental_agreements a
+            JOIN tenants t ON t.tenant_id = a.tenant_id
+            WHERE a.room_id = ? AND a.status = 'Active'
+            LIMIT 1
+            """,
+            (room_id,),
+        ).fetchone()
+
+        lease_history = conn.execute(
+            """
+            SELECT a.agreement_id, a.start_date, a.end_date, a.monthly_rent_aed, a.status,
+                   t.full_name AS tenant_name
+            FROM rental_agreements a
+            JOIN tenants t ON t.tenant_id = a.tenant_id
+            WHERE a.room_id = ?
+            ORDER BY a.created_at DESC
+            LIMIT 10
+            """,
+            (room_id,),
+        ).fetchall()
+
+        invoices = conn.execute(
+            """
+            SELECT i.invoice_id, i.billing_month, i.due_date, i.expected_amount_aed,
+                   i.paid_amount_aed, (i.expected_amount_aed - i.paid_amount_aed) AS balance_aed,
+                   i.status, t.full_name AS tenant_name
+            FROM rent_invoices i
+            JOIN tenants t ON t.tenant_id = i.tenant_id
+            WHERE i.room_id = ?
+            ORDER BY i.due_date DESC
+            LIMIT 12
+            """,
+            (room_id,),
+        ).fetchall()
+
+        maintenance = conn.execute(
+            """
+            SELECT ticket_id, title, category, assigned_to, priority, status,
+                   estimated_cost_aed, actual_cost_aed, created_at, completed_at
+            FROM maintenance_requests
+            WHERE room_id = ?
+            ORDER BY created_at DESC
+            LIMIT 12
+            """,
+            (room_id,),
+        ).fetchall()
+
+    return {
+        "room": dict(room),
+        "active_lease": dict(active_lease) if active_lease else None,
+        "lease_history": [dict(r) for r in lease_history],
+        "invoices": [dict(r) for r in invoices],
+        "maintenance": [dict(r) for r in maintenance],
     }
 
 

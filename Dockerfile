@@ -1,3 +1,12 @@
+# Stage 1: Build React 19 + TypeScript + Tailwind production frontend
+FROM node:20-slim AS frontend-builder
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+# Stage 2: Python 3.12 FastAPI production runtime
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -13,6 +22,7 @@ RUN uv sync --frozen --no-dev
 
 COPY data ./data
 COPY src ./src
+COPY --from=frontend-builder /src/static/dist ./src/static/dist
 
 RUN useradd -m -u 10001 appuser && chown -R appuser:appuser /app
 USER appuser

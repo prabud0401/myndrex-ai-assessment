@@ -30,9 +30,10 @@ def test_scale_5850_rooms_and_offline_ui(client: TestClient):
     assert h["status"] == "ok"
     assert h["total_buildings"] == 9
     assert h["total_rooms"] == 5850
-    assert h["synthetic_data_only"] is True
+    assert "live-answer-chat" not in str(h)
+    assert client.get("/api/ready").json()["ready"] is True
     assert client.get("/").status_code == 200
-    assert "Waha Residences ERP" in client.get("/").text
+    assert "Waha Residences" in client.get("/").text
     assert client.get("/api/auth/demo-accounts").status_code == 200
 
 
@@ -231,3 +232,40 @@ def test_reports_alerts_and_ai_assistant_rbac_scoping(client: TestClient):
         headers=mgr3_h,
     ).json()
     assert ai_m3["scope_buildings"] == 3
+    assert "live-answer-chat" not in str(ai_m3)
+
+
+def test_enterprise_features_search_drawer_partial_pay_aging_csv_audit(client: TestClient):
+    owner_h = _login(client, "owner@waharesidences.ae", "Owner@2026")
+    mgr1_h = _login(client, "manager1@waharesidences.ae", "Manager@2026")
+
+    # Global command search respects RBAC
+    s_m1 = client.get("/api/search?q=0101", headers=mgr1_h).json()
+    assert len(s_m1["rooms"]) > 0
+    assert all(r["building_id"] in ("BLD-01", "BLD-02", "BLD-03") for r in s_m1["rooms"])
+
+    # Room drawer detail works for permitted room and returns 403 for unassigned building
+    r_ok = client.get("/api/buildings/rooms/BLD-01-R0101/detail", headers=mgr1_h)
+    assert r_ok.status_code == 200
+    assert "room" in r_ok.json() and "invoices" in r_ok.json()
+    assert client.get("/api/buildings/rooms/BLD-04-R0101/detail", headers=mgr1_h).status_code == 403
+
+    # Partial payment followed by final payment + checkout with deposit settlement
+    inv = client.get("/api/finance/invoices?building_id=BLD-03&status=Overdue&page=1&page_size=5", headers=mgr1_h).json()["invoices"][0]
+    half = round(inv["balance_aed"] / 2, 2)
+    p1 = client.post(f"/api/finance/invoices/{inv['invoice_id']}/payments", json={"amount_aed": half}, headers=mgr1_h)
+    assert p1.status_code == 201 and p1.json()["invoice_status"] == "Partial"
+    p2 = client.post(f"/api/finance/invoices/{inv['invoice_id']}/payments", json={"amount_aed": round(inv["balance_aed"] - half, 2)}, headers=mgr1_h)
+    assert p2.status_code == 201 and p2.json()["invoice_status"] == "Paid"
+
+    # Overdue aging & CSV export
+    aging = client.get("/api/finance/aging", headers=owner_h).json()
+    assert len(aging["aging_buckets"]) == 3
+    assert len(aging["expenses_by_category"]) >= 4
+    csv_res = client.get("/api/finance/export/overdue.csv", headers=owner_h)
+    assert csv_res.status_code == 200 and "Invoice ID" in csv_res.text
+
+    # Audit trail records mutations
+    aud = client.get("/api/audit", headers=owner_h).json()["logs"]
+    actions = {l["action"] for l in aud}
+    assert "RENT_PAYMENT_RECORDED" in actions

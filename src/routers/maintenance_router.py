@@ -4,6 +4,7 @@ import uuid
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from src.audit_service import record_audit
 from src.auth import assert_building_access, get_accessible_building_ids, get_current_user
 from src.db import get_connection
 from src.models import CreateMaintenanceRequest, UpdateMaintenanceRequest
@@ -114,6 +115,17 @@ def create_maintenance_ticket(
                 (req.room_id,),
             )
 
+        record_audit(
+            conn,
+            user=user,
+            action="MAINTENANCE_CREATED",
+            entity_type="Maintenance",
+            entity_id=ticket_id,
+            building_id=req.building_id,
+            summary=f"Opened {req.priority} ticket '{req.title}' for Room {room['room_number']} (status: {new_room_status}).",
+            details={"room_id": req.room_id, "assigned_to": req.assigned_to, "estimated_cost_aed": req.estimated_cost_aed},
+        )
+
     return {
         "ticket_id": ticket_id,
         "building_id": req.building_id,
@@ -200,6 +212,16 @@ def update_maintenance_ticket(
             WHERE ticket_id = ?
             """,
             (assigned_to, priority, new_status, actual_cost, completed_at, ticket_id),
+        )
+        record_audit(
+            conn,
+            user=user,
+            action="MAINTENANCE_COMPLETED" if new_status == "Completed" else "MAINTENANCE_UPDATED",
+            entity_type="Maintenance",
+            entity_id=ticket_id,
+            building_id=ticket["building_id"],
+            summary=f"Updated ticket {ticket_id} to {new_status}" + (f" (actual cost AED {actual_cost:,.2f}, room -> {restored_room_status})." if new_status == "Completed" else "."),
+            details={"status": new_status, "actual_cost_aed": actual_cost, "expense_id": expense_id},
         )
 
     return {

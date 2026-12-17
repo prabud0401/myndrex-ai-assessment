@@ -35,6 +35,11 @@ class RenewAgreementRequest(BaseModel):
     new_monthly_rent_aed: float | None = Field(default=None, gt=0)
 
 
+class CheckoutRequest(BaseModel):
+    deposit_deduction_aed: float = Field(default=0.0, ge=0)
+    settlement_note: str = Field(default="Unit inspection completed; deposit settled.")
+
+
 class RecordPaymentRequest(BaseModel):
     amount_aed: float = Field(gt=0)
     payment_method: str = Field(default="Bank Transfer")

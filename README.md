@@ -43,12 +43,22 @@ uv run --python 3.12 pytest -v
 
 ```mermaid
 flowchart LR
-  UI["Executive Web UI\n(Zero-CDN Offline SPA)"] --> API["FastAPI Modular Backend\n(Python 3.12 + JWT RBAC)"]
+  UI["React 19 + TypeScript SPA\n(Tailwind CSS · Recharts · Lucide)"] --> API["FastAPI Modular Backend\n(Python 3.12 · JWT RBAC · Pooled PG)"]
   API --> AUTH["Backend RBAC Guard\nassert_building_access() -> 403"]
-  API --> DB[("Azure PostgreSQL (UAE North)\nor Local SQLite\n9 Buildings · 5,850 Rooms")]
-  API --> AI["Azure AI Foundry\n(gpt-4.1-mini, UAE North)\n+ Offline Fallback"]
+  API --> DB[("Azure PostgreSQL (UAE North)\nor Local SQLite\n9 Buildings · 5,850 Rooms + Audit Logs")]
+  API --> AI["Azure AI Foundry\n(UAE North)\n+ Offline Analytics Engine"]
   API --> OBS["Azure Application Insights\n+ Key Vault Managed Identity"]
 ```
+
+## Production UI Screenshots (1440×900)
+
+| Executive Dashboard | Floor Unit Grid & Slide-Over Room Drawer |
+|---|---|
+| ![Executive Dashboard](docs/screenshots/02-executive-dashboard.png) | ![Floor Grid & Room Drawer](docs/screenshots/03-floor-grid-and-room-drawer.png) |
+
+| Rent Collections & Overdue Aging | Maintenance Kanban Board |
+|---|---|
+| ![Finance & Overdue Aging](docs/screenshots/04-finance-aging-ledger.png) | ![Maintenance Kanban](docs/screenshots/05-maintenance-kanban.png) |
 
 ```mermaid
 erDiagram

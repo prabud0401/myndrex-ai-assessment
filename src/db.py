@@ -2,12 +2,17 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator, Sequence
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = BASE_DIR / "data" / "waha_erp.db"
+
+_PG_POOL: Any = None
+_PG_POOL_URL: str | None = None
+_PG_POOL_LOCK = threading.Lock()
 
 
 def get_database_url() -> str | None:
@@ -27,6 +32,32 @@ def get_db_path() -> Path:
         p = Path(configured)
         return p if p.is_absolute() else (BASE_DIR / p)
     return DEFAULT_DB_PATH
+
+
+def _get_pg_pool(pg_url: str) -> Any:
+    global _PG_POOL, _PG_POOL_URL
+    if _PG_POOL is not None and _PG_POOL_URL == pg_url:
+        return _PG_POOL
+    with _PG_POOL_LOCK:
+        if _PG_POOL is not None and _PG_POOL_URL == pg_url:
+            return _PG_POOL
+        if _PG_POOL is not None:
+            try:
+                _PG_POOL.close()
+            except Exception:
+                pass
+        from psycopg.rows import dict_row
+        from psycopg_pool import ConnectionPool
+
+        _PG_POOL = ConnectionPool(
+            conninfo=pg_url,
+            min_size=1,
+            max_size=8,
+            kwargs={"row_factory": dict_row},
+            open=True,
+        )
+        _PG_POOL_URL = pg_url
+        return _PG_POOL
 
 
 SCHEMA_STATEMENTS = [
@@ -156,6 +187,21 @@ SCHEMA_STATEMENTS = [
         completed_at TEXT
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS audit_logs (
+        log_id TEXT PRIMARY KEY,
+        actor_id TEXT NOT NULL,
+        actor_name TEXT NOT NULL,
+        actor_role TEXT NOT NULL,
+        action TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        building_id TEXT,
+        summary TEXT NOT NULL,
+        details_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
     "CREATE INDEX IF NOT EXISTS idx_buildings_manager ON buildings(manager_id)",
     "CREATE INDEX IF NOT EXISTS idx_rooms_bld_floor_status ON rooms(building_id, floor_number, status)",
     "CREATE INDEX IF NOT EXISTS idx_rooms_bld_num ON rooms(building_id, room_number)",
@@ -164,11 +210,13 @@ SCHEMA_STATEMENTS = [
     "CREATE INDEX IF NOT EXISTS idx_payments_bld ON payments(building_id, paid_at)",
     "CREATE INDEX IF NOT EXISTS idx_expenses_bld ON expenses(building_id, expense_date)",
     "CREATE INDEX IF NOT EXISTS idx_maint_bld_status ON maintenance_requests(building_id, status, priority)",
+    "CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_audit_building ON audit_logs(building_id, created_at)",
 ]
 
 
 class DBConnection:
-    """Uniform SQLite & PostgreSQL adapter with fast bulk_insert support."""
+    """Uniform SQLite & PostgreSQL adapter with connection pooling and fast bulk_insert."""
 
     def __init__(self, raw_conn: Any, backend: str) -> None:
         self._conn = raw_conn
@@ -213,19 +261,15 @@ class DBConnection:
 def get_connection() -> Iterator[DBConnection]:
     pg_url = get_database_url()
     if pg_url:
-        import psycopg
-        from psycopg.rows import dict_row
-
-        raw = psycopg.connect(pg_url, row_factory=dict_row)
-        wrapped = DBConnection(raw, "postgresql")
-        try:
-            yield wrapped
-            raw.commit()
-        except Exception:
-            raw.rollback()
-            raise
-        finally:
-            raw.close()
+        pool = _get_pg_pool(pg_url)
+        with pool.connection() as raw:
+            wrapped = DBConnection(raw, "postgresql")
+            try:
+                yield wrapped
+                raw.commit()
+            except Exception:
+                raw.rollback()
+                raise
         return
 
     db_path = get_db_path()
@@ -255,6 +299,7 @@ def reset_db() -> None:
     if get_database_url():
         with get_connection() as conn:
             for tbl in (
+                "audit_logs",
                 "maintenance_requests",
                 "expenses",
                 "payments",

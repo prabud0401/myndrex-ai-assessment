@@ -5,10 +5,11 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from src.audit_service import record_audit
 from src.auth import require_owner
 from src.azure_services.telemetry import init_telemetry, is_app_insights_configured
 from src.db import get_connection, get_database_backend
@@ -19,6 +20,7 @@ from src.routers import (
     dashboard_router,
     finance_router,
     maintenance_router,
+    ops_router,
     reports_router,
     tenants_router,
 )
@@ -26,6 +28,7 @@ from src.routers.ai_router import get_foundry_config
 from src.seed import reseed_clean, seed_if_empty
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+DIST_DIR = STATIC_DIR / "dist"
 
 
 @asynccontextmanager
@@ -38,10 +41,11 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     title="Waha Residences — Property Management ERP",
     description=(
-        "Enterprise Property Management ERP for 9 residential buildings (~5,850 rooms) "
-        "with backend-enforced RBAC, real-time financials, maintenance workflows, and Azure AI Foundry assistant."
+        "Enterprise Property Management ERP for 9 Dubai residential buildings (5,850 rooms) "
+        "with backend-enforced RBAC, live financial analytics, maintenance workflows, audit trail, "
+        "and Azure AI Foundry Portfolio Assistant."
     ),
-    version="2.0.0",
+    version="3.0.0",
     lifespan=lifespan,
 )
 
@@ -52,15 +56,26 @@ app.include_router(tenants_router.router)
 app.include_router(finance_router.router)
 app.include_router(maintenance_router.router)
 app.include_router(reports_router.router)
+app.include_router(ops_router.router)
 app.include_router(ai_router.router)
 
-STATIC_DIR.mkdir(parents=True, exist_ok=True)
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+DIST_ASSETS = DIST_DIR / "assets"
+if DIST_ASSETS.exists():
+    app.mount("/assets", StaticFiles(directory=str(DIST_ASSETS)), name="assets")
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+def _index_file() -> Path:
+    dist_idx = DIST_DIR / "index.html"
+    if dist_idx.exists():
+        return dist_idx
+    return STATIC_DIR / "index.html"
 
 
 @app.get("/", include_in_schema=False)
 def serve_ui():
-    return FileResponse(str(STATIC_DIR / "index.html"))
+    return FileResponse(str(_index_file()))
 
 
 @app.get("/api/health", tags=["System"])
@@ -76,16 +91,14 @@ def health_check() -> dict[str, Any]:
     return {
         "status": "ok",
         "service": "waha-residences-erp",
-        "synthetic_data_only": True,
+        "version": "3.0.0",
         "total_buildings": int(blds),
         "total_rooms": int(rooms),
         "active_leases": int(active_leases),
         "database_backend": get_database_backend(),
         "ai_mode": "azure_ai_foundry_live" if fcfg else "deterministic_offline",
         "ai_mode_label": (
-            f"Azure AI Foundry Live ({fcfg.deployment})"
-            if fcfg
-            else "Offline Deterministic Fallback"
+            "Azure AI Foundry · UAE North" if fcfg else "Offline Analytics Engine"
         ),
         "region": os.environ.get("AZURE_REGION", "uaenorth" if fcfg else "local"),
         "azure_services": {
@@ -101,8 +114,28 @@ def health_check() -> dict[str, Any]:
     }
 
 
-@app.post("/api/demo/reset", tags=["System"])
-def reset_demo_portfolio(_: dict[str, Any] = Depends(require_owner)) -> dict[str, Any]:
-    """Owner-only clean reset back to the initial 9-building / 5,850-room synthetic dataset."""
+@app.get("/api/ready", tags=["System"])
+def readiness_check() -> dict[str, Any]:
+    try:
+        with get_connection() as conn:
+            conn.execute("SELECT 1").fetchone()
+        return {"ready": True, "database_backend": get_database_backend()}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Database unavailable: {exc}") from exc
+
+
+@app.post("/api/demo/reset", tags=["Admin"])
+def reset_portfolio(owner: dict[str, Any] = Depends(require_owner)) -> dict[str, Any]:
+    """Owner-only admin endpoint to restore the initial 9-building / 5,850-room dataset."""
     reseed_clean()
+    with get_connection() as conn:
+        record_audit(
+            conn,
+            user=owner,
+            action="PORTFOLIO_RESET",
+            entity_type="Portfolio",
+            entity_id="WAHA-ALL",
+            building_id=None,
+            summary="Restored baseline 9-building / 5,850-room portfolio ledger.",
+        )
     return {"status": "reset_complete", "total_buildings": 9, "total_rooms": 5850}

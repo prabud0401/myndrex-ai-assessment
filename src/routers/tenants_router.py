@@ -4,9 +4,10 @@ import uuid
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from src.audit_service import record_audit
 from src.auth import assert_building_access, get_accessible_building_ids, get_current_user
 from src.db import get_connection
-from src.models import OnboardTenantRequest, RenewAgreementRequest
+from src.models import CheckoutRequest, OnboardTenantRequest, RenewAgreementRequest
 from src.seed import CURRENT_BILLING_MONTH, utc_now_iso
 
 router = APIRouter(prefix="/api", tags=["Tenants & Rental Agreements"])
@@ -213,6 +214,17 @@ def onboard_tenant(
                 ),
             )
 
+        record_audit(
+            conn,
+            user=user,
+            action="TENANT_ONBOARDED",
+            entity_type="Agreement",
+            entity_id=agreement_id,
+            building_id=req.building_id,
+            summary=f"Onboarded {req.full_name} to Room {room['room_number']} ({req.building_id}) at AED {req.monthly_rent_aed:,.0f}/mo.",
+            details={"room_id": req.room_id, "tenant_id": tenant_id, "initial_payment_aed": paid_amt},
+        )
+
     return {
         "tenant_id": tenant_id,
         "agreement_id": agreement_id,
@@ -249,6 +261,16 @@ def renew_agreement(
             "UPDATE rooms SET monthly_rent_aed = ? WHERE room_id = ?",
             (new_rent, ag["room_id"]),
         )
+        record_audit(
+            conn,
+            user=user,
+            action="LEASE_RENEWED",
+            entity_type="Agreement",
+            entity_id=agreement_id,
+            building_id=ag["building_id"],
+            summary=f"Renewed agreement {agreement_id} through {req.new_end_date} at AED {new_rent:,.0f}/mo.",
+            details={"room_id": ag["room_id"], "new_end_date": req.new_end_date, "monthly_rent_aed": new_rent},
+        )
     return {
         "agreement_id": agreement_id,
         "new_end_date": req.new_end_date,
@@ -258,8 +280,12 @@ def renew_agreement(
 
 @router.post("/agreements/{agreement_id}/checkout")
 def checkout_tenant(
-    agreement_id: str, user: dict[str, Any] = Depends(get_current_user)
+    agreement_id: str,
+    req: CheckoutRequest | None = None,
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
+    deduction = float(req.deposit_deduction_aed) if req else 0.0
+    note = req.settlement_note if req else "Unit inspection completed; deposit settled."
     with get_connection() as conn:
         ag = conn.execute(
             "SELECT * FROM rental_agreements WHERE agreement_id = ?", (agreement_id,)
@@ -270,6 +296,9 @@ def checkout_tenant(
         if ag["status"] != "Active":
             raise HTTPException(status_code=400, detail="Agreement is already ended.")
 
+        deposit = float(ag["security_deposit_aed"])
+        refund_aed = round(max(deposit - deduction, 0.0), 2)
+
         conn.execute(
             "UPDATE rental_agreements SET status = 'Ended' WHERE agreement_id = ?",
             (agreement_id,),
@@ -278,9 +307,22 @@ def checkout_tenant(
             "UPDATE rooms SET status = 'Available' WHERE room_id = ?",
             (ag["room_id"],),
         )
+        record_audit(
+            conn,
+            user=user,
+            action="TENANT_CHECKED_OUT",
+            entity_type="Agreement",
+            entity_id=agreement_id,
+            building_id=ag["building_id"],
+            summary=f"Checked out {agreement_id} ({ag['room_id']}); refunded AED {refund_aed:,.2f} of AED {deposit:,.2f} deposit.",
+            details={"room_id": ag["room_id"], "deposit_deduction_aed": deduction, "refund_aed": refund_aed, "note": note},
+        )
     return {
         "agreement_id": agreement_id,
         "room_id": ag["room_id"],
         "agreement_status": "Ended",
         "room_status": "Available",
+        "deposit_aed": deposit,
+        "deposit_deduction_aed": deduction,
+        "deposit_refund_aed": refund_aed,
     }

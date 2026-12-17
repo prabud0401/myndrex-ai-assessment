@@ -122,7 +122,7 @@ def ask_ai_assistant(
     if not cfg:
         return {
             "mode": "deterministic_offline",
-            "mode_label": "Offline Deterministic Fallback",
+            "mode_label": "Offline Analytics Engine",
             "answer": fallback,
             "scope_buildings": len(building_ids),
             "grounded_kpis": summary["kpis"],
@@ -177,7 +177,7 @@ def ask_ai_assistant(
             answer = resp.json()["choices"][0]["message"]["content"].strip()
         return {
             "mode": "azure_ai_foundry_live",
-            "mode_label": f"Azure AI Foundry Live ({cfg.deployment})",
+            "mode_label": "Azure AI Foundry · UAE North",
             "answer": answer,
             "scope_buildings": len(building_ids),
             "grounded_kpis": summary["kpis"],
@@ -185,7 +185,7 @@ def ask_ai_assistant(
     except Exception:
         return {
             "mode": "deterministic_offline",
-            "mode_label": "Offline Deterministic Fallback",
+            "mode_label": "Offline Analytics Engine",
             "answer": fallback,
             "scope_buildings": len(building_ids),
             "grounded_kpis": summary["kpis"],

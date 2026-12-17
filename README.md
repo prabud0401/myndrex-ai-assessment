@@ -1,78 +1,119 @@
-# Myndrex AI — ERP Software Engineer Assessment
+# MYNDREX OpsPilot — AI-Powered UAE ERP Control Plane
 
-Private working repository for **Prabudeva Udayasooriyan**'s assessment for the **ERP Software Engineer** role at **Myndrex Artificial Intelligence Developing Services** (myndrex.ai, Dubai).
+**Candidate:** Prabudeva Udayasooriyan · BSc (Hons) Computer Science · Dubai, UAE  
+**Target Role:** ERP Software Engineer — Myndrex Artificial Intelligence Developing Services (`myndrex.ai`)  
+**Links:** [Portfolio](https://prabud0401.github.io/) · [GitHub](https://github.com/prabud0401) · [LinkedIn](https://www.linkedin.com/in/prabudeva-udayasooriyan-1484b7263)
 
-## Mission brief
-| | |
+> **"The agents work. Your people lead."**  
+> A self-contained, offline-ready UAE ERP vertical slice demonstrating a governed AI agent across **Finance & Procurement (3-Way Invoice Match + 5% UAE VAT/TRN Control)**, **Supply Chain (Inventory Replenishment)**, and **HR Operations (Policy Reimbursements)**.
+
+---
+
+## Core Principles Enforced in Code
+
+| Principle | Architectural Implementation |
 |---|---|
-| Company | Myndrex Artificial Intelligence Developing Services — myndrex.ai, Dubai. AI & ERP solutions company founded and built in the UAE; founder/CEO Mohammad Jamal Alfalasi |
-| Role | ERP Software Engineer (applied on Indeed, 14 Dec 2026). Posted pay AED 4,000/month, Dubai, full-time, immediate start |
-| Trigger | Myndrex called on Thu 17 Dec 2026 (~4:14 PM Dubai) |
-| Assessment window | **18 hours** from the call, so roughly until **Fri 18 Dec 2026, 10:00 AM Dubai** |
-| Presentation | **Fri 18 Dec 2026, 10:00 AM Dubai**, in person at the Myndrex office, bring the output and present it well |
-| Tools | **Any tool allowed** ("use any tool needed, up to you") |
-| Office address | Not known yet — take it from the assessment message or ask Myndrex |
-| Assessment brief | **Not received yet** as of Thu 17 Dec 2026, ~4:20 PM Dubai. Paste it into [`ASSESSMENT_BRIEF.md`](ASSESSMENT_BRIEF.md) when it arrives |
+| **1. Every line cited to its source** | Every agent finding attaches `[doc_id, clause_id, source_file, line_start..line_end, quote]`. `src/agent/verifier.py` reloads the raw Markdown SOP from disk and verifies the verbatim substring inside the exact line span — blocking any unverified output with `CitationVerificationError`. |
+| **2. Stops where the rule is silent** | When no company rule covers a scenario (e.g., EUR split-shipment customs duty waiver without signed addendum, or overseas sabbatical tax equalisation), the agent halts with `ESCALATED_RULE_SILENT`, lists all searched SOPs, creates **zero** proposals/writes, and routes to leadership. |
+| **3. Nothing goes out unless a person approved it** | The agent has read-only access to ERP ledgers. Every mutation enters an idempotent `ApprovalProposal` queue (`PENDING_APPROVAL`) with before/after state diff and HTTP `409 Conflict` double-submit protection. Only explicit human sign-off commits to `ledger_entries` or `purchase_orders`. |
+| **4. Immutable tamper-evident audit trail** | Every read, retrieval, citation, escalation, approval, and ERP write is recorded in `audit_events` with a genesis-linked **SHA-256 hash chain** (`prev_hash -> entry_hash`), protected at the database layer by SQLite `BEFORE UPDATE` and `BEFORE DELETE` immutability triggers. |
+| **5. Synthetic data & UAE data residency** | 100% synthetic UAE suppliers, TRNs, POs, GRNs, SKUs, HR claims, and SOPs. Runs **100% offline** with zero mandatory cloud calls or external CDN assets, and supports optional UAE-region (`uaenorth`) LLM endpoints via `.env`. |
 
-> ⚠️ **Calendar clash:** the **AZ-104 exam is booked Fri 18 Dec 2026, 10:30 AM – 12:30 PM Dubai** at Medical Solidarity, Dubai Knowledge Park. The Myndrex presentation starts at 10:00 AM the same day. Decide early: confirm with Myndrex how long the presentation will take, and whether the visit or the exam can move. Plan travel between the office and Knowledge Park.
+---
 
-## Files
-| File | Purpose |
-|---|---|
-| [`START_PROMPT.md`](START_PROMPT.md) | Ready-to-copy prompt to start in any AI tool (ChatGPT, Claude, Gemini, Cursor, ...) |
-| [`ASSESSMENT_BRIEF.md`](ASSESSMENT_BRIEF.md) | Drop-in place for the exact assessment text once received, plus an extraction checklist |
-| [`KNOWLEDGE_BASE.md`](KNOWLEDGE_BASE.md) | Prabudeva's profile, ERP/AI strengths, projects, talking points |
-| [`docs/JOB_AND_COMPANY.md`](docs/JOB_AND_COMPANY.md) | Job description context and Myndrex company brief with sources |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Architecture notes (fill in while building) |
-| [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) | Step-by-step live demo script |
-| [`presentation/PRESENTATION_OUTLINE.md`](presentation/PRESENTATION_OUTLINE.md) | Slide-by-slide outline and talking points |
-| `src/` | Application code |
-| `presentation/` | Slides (PPTX/PDF/Markdown) |
+## One-Command Quick Start (macOS / Linux)
 
-## 18-hour execution timeline (Dubai time)
-| Time | Phase | Output |
-|---|---|---|
-| Thu 17 Dec, 4:30 – 6:00 PM | Get the brief; read it fully; list requirements and evaluation criteria in `ASSESSMENT_BRIEF.md` | Requirements list |
-| 6:00 – 7:30 PM | Design: architecture, data model, agent flow, approval and citation design, demo story | `docs/ARCHITECTURE.md` |
-| 7:30 PM – 12:30 AM | Build the core: ERP data model + API + UI slice, synthetic data | Working core |
-| 12:30 – 1:00 AM | Short break | |
-| Fri 18 Dec, 1:00 – 4:30 AM | Build the AI layer: retrieval with citations, agent tools, approval gate, refusal when rule is silent, audit trail | Working agent |
-| 4:30 – 6:00 AM | Tests and evaluations, fix failures, record numbers | Test/eval results |
-| 6:00 – 7:00 AM | Documentation: README run steps, architecture, decisions, limitations | Docs done |
-| 7:00 – 8:00 AM | Slides and demo script | `presentation/` |
-| 8:00 – 8:45 AM | Rehearse the demo and talk twice; prepare offline fallback (recorded video/screenshots) | Confident run |
-| 8:45 – 9:15 AM | Final push to GitHub, package output (laptop + USB/PDF backup) | Submission ready |
-| 9:15 AM | Leave for the office with buffer | |
-| **10:00 AM** | **Present at Myndrex office** | |
-
-If the brief arrives late, compress proportionally but **never skip the demo rehearsal or the fallback**.
-
-## Deliverables checklist
-- [ ] Assessment brief pasted into `ASSESSMENT_BRIEF.md`, every requirement mapped to a feature
-- [ ] Working application that runs with one command (documented)
-- [ ] Synthetic demo data (no real personal data)
-- [ ] AI feature as required (agent / retrieval with citations / approvals)
-- [ ] Human approval step and audit trail (if relevant to the brief)
-- [ ] Tests and/or evaluations, with results written down
-- [ ] `README.md` run instructions + `docs/ARCHITECTURE.md`
-- [ ] Slides in `presentation/` and demo script in `docs/DEMO_SCRIPT.md`
-- [ ] Offline backup of the demo (screen recording or screenshots)
-- [ ] Pushed to GitHub `main`; repo link ready to share if asked
-- [ ] Office address confirmed; clash with AZ-104 (10:30 AM) decided
-
-## Presentation outline (Fri 18 Dec, 10:00 AM)
-1. **Problem** — restate the brief in one sentence; who does this work today and what it costs them.
-2. **Approach and architecture** — ERP data model, API, AI/agent flow, citations, approval gate, audit trail; why these choices; tools used.
-3. **Live demo** — the happy path end to end, then one exception (missing data / rule silent -> routed to a person), then the audit trail. Keep it to 5–7 minutes.
-4. **Business impact** — results in Myndrex's own four numbers: time per case, errors caught, items cleared, hours returned (measured on synthetic data, say so).
-5. **Quality and next steps** — tests/evaluations, limitations, what you would add with more time.
-6. **Q&A** — be ready on design trade-offs, security and data residency, how you used AI tools, and how this maps to YUMEE and your ERP experience.
-
-Full slide outline: [`presentation/PRESENTATION_OUTLINE.md`](presentation/PRESENTATION_OUTLINE.md).
-
-## Quick start
 ```bash
-git clone https://github.com/prabud0401/myndrex-ai-assessment.git
-cd myndrex-ai-assessment
+./run.sh
 ```
-Then open `START_PROMPT.md`, copy the prompt into your AI tool, and paste the assessment brief when asked.
+
+Then open **`http://127.0.0.1:8000`** in your browser (API OpenAPI docs available at `http://127.0.0.1:8000/docs`).
+
+*(Optional: copy `.env.example` to `.env` to configure `PORT`, `DATABASE_PATH`, or optional LLM keys. Zero API keys are required for full deterministic offline execution.)*
+
+---
+
+## Architecture Overview
+
+```mermaid
+flowchart LR
+  UI["Executive Web UI\n(Offline-Ready SPA)"] --> API["FastAPI ERP & Agent API\n(Python 3.12)"]
+  API --> RET["Hybrid Policy Retriever\n(4 UAE SOPs, 14 Clauses)"]
+  RET --> POL[("Policy Vault\ndata/policies/*.md")]
+  API --> VER["Deterministic Citation\n& Silence Verifier"]
+  VER -->|Covered & Cited| APQ["Idempotent Approval Queue\n(HTTP 409 Double-Submit Guard)"]
+  VER -->|Rule Silent| AUD["SHA-256 Hash-Chained\nImmutable Audit Ledger"]
+  APQ -->|Human Sign-Off| DB[("ERP Relational DB\nSQLite / PostgreSQL")]
+  APQ --> AUD
+```
+
+Full architectural design, data model, and API contracts: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+---
+
+## Verified Test & AI Evaluation Results (Real Runs)
+
+Run the automated tests and reproducible AI evaluation suite locally:
+
+```bash
+uv run --python 3.12 pytest -v
+uv run --python 3.12 python evals/run_evals.py
+```
+
+**Measured Output (`evals/latest_eval_report.json`):**
+
+| Check / Metric | Measured Result |
+|---|---|
+| Automated Unit & API Integration Tests (`pytest`) | **16 / 16 passed (100%)** in `0.63s` |
+| AI Governance Evaluation Scenarios (`evals/run_evals.py`) | **10 / 10 passed (100.0%)** |
+| Line-Level Citation Verifiability (Disk Span Check) | **42 / 42 finding lines (100.0%)** |
+| Adversarial Hallucination Quote Injection | **Blocked (`CitationVerificationError`)** |
+| Unapproved ERP Ledger / PO Writes | **0 / 10 (Target: 0)** |
+| SHA-256 Audit Chain Integrity & SQLite Immutability Triggers | **Valid (`11 events verified`, UPDATE/DELETE blocked)** |
+| Agent Evaluation Latency (Offline Deterministic Mode) | **Mean `0.73 ms` · Median `0.73 ms`** |
+
+---
+
+## Four Business Impact Numbers (Measured on Synthetic 8-Case Batch)
+
+- **Time per case:** `45.0s` assisted (`<1 ms` agent + `45s` human sign-off) vs `14.6 min` (`877.5s`) documented manual SOP & 3-way match baseline.
+- **Errors caught:** `4` compliance/tax/fraud errors blocked before ledger posting (+8.16% PO unit price overcharge, 15-digit UAE TRN mismatch, 8.5% vs 5.0% UAE VAT overcharge, and duplicate invoice submission).
+- **Items cleared:** `8 / 8` synthetic cases triaged (`6` routed to human approval queue, `2` safely halted on rule silence).
+- **Hours returned:** `1.85 hrs` on the 8-case synthetic batch (**~92.5 hours/month** projected at 400 cases/month using transparent formula `sum(manual_baseline_s - (agent_s + 45s_human_review)) / 3600`).
+
+---
+
+## Repository Structure
+
+```text
+├── run.sh                              # One-command local startup
+├── pyproject.toml                      # Python 3.12 dependencies (FastAPI, Pydantic, Pytest)
+├── .env.example                        # Safe environment template (no secrets)
+├── data/policies/                      # 4 line-numbered synthetic UAE SOP documents
+│   ├── PROC-SOP-01.md                  # Procurement 3-way match, 2% cap & inventory reorder
+│   ├── FIN-VAT-02.md                   # UAE 15-digit TRN, 5% VAT & duplicate invoice control
+│   ├── HR-POL-03.md                    # UAE airfare & ergonomic allowances + silent scope
+│   └── DOA-MATRIX-04.md                # Delegation of authority & human-in-the-loop charter
+├── src/
+│   ├── main.py                         # FastAPI REST API + offline UI server
+│   ├── db.py                           # SQLite/PostgreSQL schema + audit immutability triggers
+│   ├── seed.py                         # 100% synthetic UAE ERP dataset (8 multi-dept cases)
+│   ├── models.py                       # Strict Pydantic contracts
+│   ├── agent/                          # Policy retriever, Citation Verifier, Governed Engine
+│   ├── erp/                            # Idempotent approval gate, SHA-256 audit, 4-number metrics
+│   └── static/                         # Zero-CDN offline Executive Web UI
+├── tests/test_erp_agent.py             # 16 unit + API integration tests
+├── evals/run_evals.py                  # 10-scenario AI governance evaluation harness
+├── docs/
+│   ├── ARCHITECTURE.md                 # System design, Mermaid diagrams, data model, trade-offs
+│   └── DEMO_SCRIPT.md                  # Step-by-step 6-minute live demo script
+└── presentation/                       # Executive slide deck & offline backup screenshots
+```
+
+---
+
+## Limitations & Production Next Steps
+
+1. **Identity & RBAC:** Current demo uses selectable actor/approver roles; production deployment integrates Azure Entra ID (OIDC/SSO + MFA) and PostgreSQL Row-Level Security (RLS).
+2. **Document Ingestion:** Policy SOPs are clean Markdown; production adds Azure AI Document Intelligence OCR with bounding-box citations for scanned Arabic/English supplier PDFs.
+3. **Beside-ERP Connectors:** Adapter interfaces ready to connect alongside SAP OData, Odoo XML-RPC, Oracle Fusion, or Salesforce REST APIs while keeping all data resident in UAE cloud (`uaenorth`) or client on-prem servers.

@@ -4,10 +4,10 @@ import os
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Sequence
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_DB_PATH = BASE_DIR / "data" / "myndrex_erp.db"
+DEFAULT_DB_PATH = BASE_DIR / "data" / "waha_erp.db"
 
 
 def get_database_url() -> str | None:
@@ -29,352 +29,153 @@ def get_db_path() -> Path:
     return DEFAULT_DB_PATH
 
 
-SQLITE_SCHEMA_SQL = """
-PRAGMA foreign_keys = ON;
-
-CREATE TABLE IF NOT EXISTS vendors (
-    vendor_id TEXT PRIMARY KEY,
-    code TEXT NOT NULL UNIQUE,
-    name TEXT NOT NULL,
-    trn TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('APPROVED', 'SUSPENDED')),
-    currency TEXT NOT NULL DEFAULT 'AED',
-    payment_terms_days INTEGER NOT NULL DEFAULT 30,
-    emirate TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS inventory_items (
-    sku TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    category TEXT NOT NULL,
-    primary_vendor_id TEXT NOT NULL REFERENCES vendors(vendor_id),
-    unit_cost_aed REAL NOT NULL,
-    on_hand_qty INTEGER NOT NULL,
-    reorder_point_qty INTEGER NOT NULL,
-    warehouse_location TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS purchase_orders (
-    po_number TEXT PRIMARY KEY,
-    vendor_id TEXT NOT NULL REFERENCES vendors(vendor_id),
-    department TEXT NOT NULL,
-    sku TEXT NOT NULL REFERENCES inventory_items(sku),
-    ordered_qty INTEGER NOT NULL,
-    agreed_unit_price_aed REAL NOT NULL,
-    subtotal_aed REAL NOT NULL,
-    vat_aed REAL NOT NULL,
-    total_aed REAL NOT NULL,
-    currency TEXT NOT NULL DEFAULT 'AED',
-    status TEXT NOT NULL CHECK (status IN ('APPROVED', 'DRAFT_APPROVED_BY_HUMAN', 'CLOSED')),
-    created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS goods_receipts (
-    grn_number TEXT PRIMARY KEY,
-    po_number TEXT NOT NULL REFERENCES purchase_orders(po_number),
-    received_qty INTEGER NOT NULL,
-    damaged_qty INTEGER NOT NULL DEFAULT 0,
-    received_date TEXT NOT NULL,
-    inspected_by TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS erp_cases (
-    case_id TEXT PRIMARY KEY,
-    case_type TEXT NOT NULL CHECK (case_type IN ('VENDOR_INVOICE', 'HR_POLICY_REQUEST', 'INVENTORY_REORDER')),
-    department TEXT NOT NULL,
-    title TEXT NOT NULL,
-    submitted_by TEXT NOT NULL,
-    amount_aed REAL NOT NULL,
-    vat_aed REAL NOT NULL DEFAULT 0.0,
-    currency TEXT NOT NULL DEFAULT 'AED',
-    payload_json TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (
-        status IN (
-            'OPEN',
-            'PENDING_APPROVAL',
-            'APPROVED_POSTED',
-            'HOLD_FLAGGED',
-            'REJECTED_DUPLICATE',
-            'REJECTED_BY_APPROVER',
-            'ESCALATED_RULE_SILENT'
-        )
-    ),
-    manual_baseline_seconds INTEGER NOT NULL DEFAULT 720,
-    processing_ms REAL,
-    errors_caught_count INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS ledger_entries (
-    entry_id TEXT PRIMARY KEY,
-    case_id TEXT NOT NULL REFERENCES erp_cases(case_id),
-    proposal_id TEXT NOT NULL,
-    entry_type TEXT NOT NULL,
-    account_code TEXT NOT NULL,
-    amount_aed REAL NOT NULL,
-    vat_aed REAL NOT NULL,
-    total_aed REAL NOT NULL,
-    narration TEXT NOT NULL,
-    approved_by TEXT NOT NULL,
-    approved_role TEXT NOT NULL,
-    posted_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS agent_runs (
-    run_id TEXT PRIMARY KEY,
-    case_id TEXT NOT NULL REFERENCES erp_cases(case_id),
-    requested_by TEXT NOT NULL,
-    requested_role TEXT NOT NULL,
-    mode TEXT NOT NULL,
-    outcome TEXT NOT NULL,
-    proposed_action TEXT,
-    required_approver_role TEXT NOT NULL,
-    summary TEXT NOT NULL,
-    findings_json TEXT NOT NULL,
-    citations_json TEXT NOT NULL,
-    searched_docs_json TEXT NOT NULL,
-    records_read_json TEXT NOT NULL,
-    errors_caught_json TEXT NOT NULL,
-    rule_gap_reason TEXT,
-    duration_ms REAL NOT NULL,
-    created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS approval_proposals (
-    proposal_id TEXT PRIMARY KEY,
-    case_id TEXT NOT NULL REFERENCES erp_cases(case_id),
-    run_id TEXT NOT NULL REFERENCES agent_runs(run_id),
-    proposed_action TEXT NOT NULL,
-    required_approver_role TEXT NOT NULL,
-    before_state_json TEXT NOT NULL,
-    after_state_json TEXT NOT NULL,
-    errors_caught_json TEXT NOT NULL,
-    citations_json TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'SUPERSEDED')),
-    idempotency_key TEXT NOT NULL UNIQUE,
-    decided_by TEXT,
-    decided_role TEXT,
-    decision_note TEXT,
-    decided_at TEXT,
-    created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS audit_events (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    event_id TEXT NOT NULL UNIQUE,
-    timestamp TEXT NOT NULL,
-    actor TEXT NOT NULL,
-    actor_role TEXT NOT NULL,
-    event_type TEXT NOT NULL,
-    case_id TEXT,
-    run_id TEXT,
-    proposal_id TEXT,
-    records_read_json TEXT NOT NULL,
-    citations_json TEXT NOT NULL,
-    payload_json TEXT NOT NULL,
-    prev_hash TEXT NOT NULL,
-    entry_hash TEXT NOT NULL
-);
-
-CREATE TRIGGER IF NOT EXISTS prevent_audit_update
-BEFORE UPDATE ON audit_events
-BEGIN
-    SELECT RAISE(ABORT, 'audit_events table is immutable: UPDATE is prohibited');
-END;
-
-CREATE TRIGGER IF NOT EXISTS prevent_audit_delete
-BEFORE DELETE ON audit_events
-BEGIN
-    SELECT RAISE(ABORT, 'audit_events table is immutable: DELETE is prohibited');
-END;
-"""
-
-POSTGRES_SCHEMA_STATEMENTS = [
+SCHEMA_STATEMENTS = [
     """
-    CREATE TABLE IF NOT EXISTS vendors (
-        vendor_id TEXT PRIMARY KEY,
+    CREATE TABLE IF NOT EXISTS users (
+        user_id TEXT PRIMARY KEY,
+        full_name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('Owner', 'PropertyManager')),
+        phone TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS buildings (
+        building_id TEXT PRIMARY KEY,
         code TEXT NOT NULL UNIQUE,
         name TEXT NOT NULL,
-        trn TEXT NOT NULL,
-        status TEXT NOT NULL CHECK (status IN ('APPROVED', 'SUSPENDED')),
-        currency TEXT NOT NULL DEFAULT 'AED',
-        payment_terms_days INTEGER NOT NULL DEFAULT 30,
-        emirate TEXT NOT NULL
+        district TEXT NOT NULL,
+        floors_count INTEGER NOT NULL,
+        total_rooms INTEGER NOT NULL,
+        manager_id TEXT NOT NULL REFERENCES users(user_id),
+        created_at TEXT NOT NULL
     )
     """,
     """
-    CREATE TABLE IF NOT EXISTS inventory_items (
-        sku TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
+    CREATE TABLE IF NOT EXISTS rooms (
+        room_id TEXT PRIMARY KEY,
+        building_id TEXT NOT NULL REFERENCES buildings(building_id),
+        room_number TEXT NOT NULL,
+        floor_number INTEGER NOT NULL,
+        room_type TEXT NOT NULL CHECK (room_type IN ('Studio', '1BR', '2BR')),
+        monthly_rent_aed DOUBLE PRECISION NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('Available', 'Occupied', 'Reserved', 'Under maintenance')),
+        UNIQUE(building_id, room_number)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS tenants (
+        tenant_id TEXT PRIMARY KEY,
+        full_name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        nationality TEXT NOT NULL,
+        id_reference TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS rental_agreements (
+        agreement_id TEXT PRIMARY KEY,
+        building_id TEXT NOT NULL REFERENCES buildings(building_id),
+        room_id TEXT NOT NULL REFERENCES rooms(room_id),
+        tenant_id TEXT NOT NULL REFERENCES tenants(tenant_id),
+        monthly_rent_aed DOUBLE PRECISION NOT NULL,
+        payment_frequency TEXT NOT NULL CHECK (payment_frequency IN ('Monthly', 'Quarterly', 'Semi-Annual', 'Annual')),
+        security_deposit_aed DOUBLE PRECISION NOT NULL,
+        start_date TEXT NOT NULL,
+        end_date TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('Active', 'Ended', 'Terminated')),
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_lease_per_room
+    ON rental_agreements(room_id)
+    WHERE status = 'Active'
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS rent_invoices (
+        invoice_id TEXT PRIMARY KEY,
+        agreement_id TEXT NOT NULL REFERENCES rental_agreements(agreement_id),
+        building_id TEXT NOT NULL REFERENCES buildings(building_id),
+        room_id TEXT NOT NULL REFERENCES rooms(room_id),
+        tenant_id TEXT NOT NULL REFERENCES tenants(tenant_id),
+        billing_month TEXT NOT NULL,
+        due_date TEXT NOT NULL,
+        expected_amount_aed DOUBLE PRECISION NOT NULL,
+        paid_amount_aed DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        status TEXT NOT NULL CHECK (status IN ('Paid', 'Partial', 'Overdue', 'Pending')),
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS payments (
+        payment_id TEXT PRIMARY KEY,
+        invoice_id TEXT NOT NULL REFERENCES rent_invoices(invoice_id),
+        building_id TEXT NOT NULL REFERENCES buildings(building_id),
+        tenant_id TEXT NOT NULL REFERENCES tenants(tenant_id),
+        amount_aed DOUBLE PRECISION NOT NULL,
+        payment_method TEXT NOT NULL,
+        reference_no TEXT NOT NULL,
+        recorded_by TEXT NOT NULL REFERENCES users(user_id),
+        paid_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS expenses (
+        expense_id TEXT PRIMARY KEY,
+        building_id TEXT NOT NULL REFERENCES buildings(building_id),
         category TEXT NOT NULL,
-        primary_vendor_id TEXT NOT NULL REFERENCES vendors(vendor_id),
-        unit_cost_aed DOUBLE PRECISION NOT NULL,
-        on_hand_qty INTEGER NOT NULL,
-        reorder_point_qty INTEGER NOT NULL,
-        warehouse_location TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS purchase_orders (
-        po_number TEXT PRIMARY KEY,
-        vendor_id TEXT NOT NULL REFERENCES vendors(vendor_id),
-        department TEXT NOT NULL,
-        sku TEXT NOT NULL REFERENCES inventory_items(sku),
-        ordered_qty INTEGER NOT NULL,
-        agreed_unit_price_aed DOUBLE PRECISION NOT NULL,
-        subtotal_aed DOUBLE PRECISION NOT NULL,
-        vat_aed DOUBLE PRECISION NOT NULL,
-        total_aed DOUBLE PRECISION NOT NULL,
-        currency TEXT NOT NULL DEFAULT 'AED',
-        status TEXT NOT NULL CHECK (status IN ('APPROVED', 'DRAFT_APPROVED_BY_HUMAN', 'CLOSED')),
+        description TEXT NOT NULL,
+        amount_aed DOUBLE PRECISION NOT NULL,
+        expense_date TEXT NOT NULL,
+        maintenance_id TEXT,
+        recorded_by TEXT NOT NULL REFERENCES users(user_id),
         created_at TEXT NOT NULL
     )
     """,
     """
-    CREATE TABLE IF NOT EXISTS goods_receipts (
-        grn_number TEXT PRIMARY KEY,
-        po_number TEXT NOT NULL REFERENCES purchase_orders(po_number),
-        received_qty INTEGER NOT NULL,
-        damaged_qty INTEGER NOT NULL DEFAULT 0,
-        received_date TEXT NOT NULL,
-        inspected_by TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS erp_cases (
-        case_id TEXT PRIMARY KEY,
-        case_type TEXT NOT NULL CHECK (case_type IN ('VENDOR_INVOICE', 'HR_POLICY_REQUEST', 'INVENTORY_REORDER')),
-        department TEXT NOT NULL,
+    CREATE TABLE IF NOT EXISTS maintenance_requests (
+        ticket_id TEXT PRIMARY KEY,
+        building_id TEXT NOT NULL REFERENCES buildings(building_id),
+        room_id TEXT NOT NULL REFERENCES rooms(room_id),
         title TEXT NOT NULL,
-        submitted_by TEXT NOT NULL,
-        amount_aed DOUBLE PRECISION NOT NULL,
-        vat_aed DOUBLE PRECISION NOT NULL DEFAULT 0.0,
-        currency TEXT NOT NULL DEFAULT 'AED',
-        payload_json TEXT NOT NULL,
-        status TEXT NOT NULL CHECK (
-            status IN (
-                'OPEN',
-                'PENDING_APPROVAL',
-                'APPROVED_POSTED',
-                'HOLD_FLAGGED',
-                'REJECTED_DUPLICATE',
-                'REJECTED_BY_APPROVER',
-                'ESCALATED_RULE_SILENT'
-            )
-        ),
-        manual_baseline_seconds INTEGER NOT NULL DEFAULT 720,
-        processing_ms DOUBLE PRECISION,
-        errors_caught_count INTEGER NOT NULL DEFAULT 0,
+        description TEXT NOT NULL,
+        category TEXT NOT NULL,
+        assigned_to TEXT NOT NULL,
+        priority TEXT NOT NULL CHECK (priority IN ('Low', 'Medium', 'High', 'Urgent')),
+        status TEXT NOT NULL CHECK (status IN ('Open', 'In Progress', 'Completed')),
+        mark_room_unavailable INTEGER NOT NULL DEFAULT 0,
+        estimated_cost_aed DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        actual_cost_aed DOUBLE PRECISION,
+        created_by TEXT NOT NULL REFERENCES users(user_id),
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        completed_at TEXT
     )
     """,
-    """
-    CREATE TABLE IF NOT EXISTS ledger_entries (
-        entry_id TEXT PRIMARY KEY,
-        case_id TEXT NOT NULL REFERENCES erp_cases(case_id),
-        proposal_id TEXT NOT NULL,
-        entry_type TEXT NOT NULL,
-        account_code TEXT NOT NULL,
-        amount_aed DOUBLE PRECISION NOT NULL,
-        vat_aed DOUBLE PRECISION NOT NULL,
-        total_aed DOUBLE PRECISION NOT NULL,
-        narration TEXT NOT NULL,
-        approved_by TEXT NOT NULL,
-        approved_role TEXT NOT NULL,
-        posted_at TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS agent_runs (
-        run_id TEXT PRIMARY KEY,
-        case_id TEXT NOT NULL REFERENCES erp_cases(case_id),
-        requested_by TEXT NOT NULL,
-        requested_role TEXT NOT NULL,
-        mode TEXT NOT NULL,
-        outcome TEXT NOT NULL,
-        proposed_action TEXT,
-        required_approver_role TEXT NOT NULL,
-        summary TEXT NOT NULL,
-        findings_json TEXT NOT NULL,
-        citations_json TEXT NOT NULL,
-        searched_docs_json TEXT NOT NULL,
-        records_read_json TEXT NOT NULL,
-        errors_caught_json TEXT NOT NULL,
-        rule_gap_reason TEXT,
-        duration_ms DOUBLE PRECISION NOT NULL,
-        created_at TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS approval_proposals (
-        proposal_id TEXT PRIMARY KEY,
-        case_id TEXT NOT NULL REFERENCES erp_cases(case_id),
-        run_id TEXT NOT NULL REFERENCES agent_runs(run_id),
-        proposed_action TEXT NOT NULL,
-        required_approver_role TEXT NOT NULL,
-        before_state_json TEXT NOT NULL,
-        after_state_json TEXT NOT NULL,
-        errors_caught_json TEXT NOT NULL,
-        citations_json TEXT NOT NULL,
-        status TEXT NOT NULL CHECK (status IN ('PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'SUPERSEDED')),
-        idempotency_key TEXT NOT NULL UNIQUE,
-        decided_by TEXT,
-        decided_role TEXT,
-        decision_note TEXT,
-        decided_at TEXT,
-        created_at TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS audit_events (
-        seq SERIAL PRIMARY KEY,
-        event_id TEXT NOT NULL UNIQUE,
-        timestamp TEXT NOT NULL,
-        actor TEXT NOT NULL,
-        actor_role TEXT NOT NULL,
-        event_type TEXT NOT NULL,
-        case_id TEXT,
-        run_id TEXT,
-        proposal_id TEXT,
-        records_read_json TEXT NOT NULL,
-        citations_json TEXT NOT NULL,
-        payload_json TEXT NOT NULL,
-        prev_hash TEXT NOT NULL,
-        entry_hash TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE OR REPLACE FUNCTION prevent_audit_mutation()
-    RETURNS trigger AS $$
-    BEGIN
-        RAISE EXCEPTION 'audit_events table is immutable: % is prohibited', TG_OP;
-    END;
-    $$ LANGUAGE plpgsql
-    """,
-    """
-    DROP TRIGGER IF EXISTS prevent_audit_update_delete ON audit_events
-    """,
-    """
-    CREATE TRIGGER prevent_audit_update_delete
-    BEFORE UPDATE OR DELETE ON audit_events
-    FOR EACH ROW EXECUTE FUNCTION prevent_audit_mutation()
-    """,
+    "CREATE INDEX IF NOT EXISTS idx_buildings_manager ON buildings(manager_id)",
+    "CREATE INDEX IF NOT EXISTS idx_rooms_bld_floor_status ON rooms(building_id, floor_number, status)",
+    "CREATE INDEX IF NOT EXISTS idx_rooms_bld_num ON rooms(building_id, room_number)",
+    "CREATE INDEX IF NOT EXISTS idx_agreements_bld_status ON rental_agreements(building_id, status, end_date)",
+    "CREATE INDEX IF NOT EXISTS idx_invoices_bld_status ON rent_invoices(building_id, status, due_date)",
+    "CREATE INDEX IF NOT EXISTS idx_payments_bld ON payments(building_id, paid_at)",
+    "CREATE INDEX IF NOT EXISTS idx_expenses_bld ON expenses(building_id, expense_date)",
+    "CREATE INDEX IF NOT EXISTS idx_maint_bld_status ON maintenance_requests(building_id, status, priority)",
 ]
 
 
 class DBConnection:
-    """Thin adapter exposing a uniform execute/executemany interface for SQLite and PostgreSQL."""
+    """Uniform SQLite & PostgreSQL adapter with fast bulk_insert support."""
 
     def __init__(self, raw_conn: Any, backend: str) -> None:
         self._conn = raw_conn
         self.backend = backend
 
     def _adapt_sql(self, sql: str) -> str:
-        if self.backend == "postgresql":
-            return sql.replace("?", "%s")
-        return sql
+        return sql.replace("?", "%s") if self.backend == "postgresql" else sql
 
     def execute(self, sql: str, params: Any = None) -> Any:
         adapted = self._adapt_sql(sql)
@@ -389,20 +190,23 @@ class DBConnection:
             return self._conn.execute(adapted)
         return self._conn.execute(adapted, params)
 
-    def executemany(self, sql: str, seq_of_params: list[Any]) -> Any:
-        adapted = self._adapt_sql(sql)
+    def bulk_insert(
+        self, table: str, columns: Sequence[str], rows: Sequence[tuple[Any, ...]]
+    ) -> None:
+        if not rows:
+            return
+        cols_csv = ", ".join(columns)
         if self.backend == "postgresql":
             cur = self._conn.cursor()
-            cur.executemany(adapted, seq_of_params)
-            return cur
-        return self._conn.executemany(adapted, seq_of_params)
-
-    def executescript(self, script: str) -> None:
-        if self.backend == "sqlite":
-            self._conn.executescript(script)
+            with cur.copy(f"COPY {table} ({cols_csv}) FROM STDIN") as copy:
+                for row in rows:
+                    copy.write_row(row)
         else:
-            cur = self._conn.cursor()
-            cur.execute(script)
+            placeholders = ", ".join("?" for _ in columns)
+            self._conn.executemany(
+                f"INSERT INTO {table} ({cols_csv}) VALUES ({placeholders})",
+                rows,
+            )
 
 
 @contextmanager
@@ -429,6 +233,7 @@ def get_connection() -> Iterator[DBConnection]:
     raw_sq = sqlite3.connect(str(db_path))
     raw_sq.row_factory = sqlite3.Row
     raw_sq.execute("PRAGMA foreign_keys = ON;")
+    raw_sq.execute("PRAGMA journal_mode = WAL;")
     wrapped = DBConnection(raw_sq, "sqlite")
     try:
         yield wrapped
@@ -442,33 +247,31 @@ def get_connection() -> Iterator[DBConnection]:
 
 def init_db() -> None:
     with get_connection() as conn:
-        if conn.backend == "postgresql":
-            for stmt in POSTGRES_SCHEMA_STATEMENTS:
-                conn.execute(stmt)
-        else:
-            conn.executescript(SQLITE_SCHEMA_SQL)
+        for stmt in SCHEMA_STATEMENTS:
+            conn.execute(stmt)
 
 
 def reset_db() -> None:
     if get_database_url():
         with get_connection() as conn:
-            conn.execute("DROP TRIGGER IF EXISTS prevent_audit_update_delete ON audit_events")
             for tbl in (
-                "audit_events",
-                "approval_proposals",
-                "agent_runs",
-                "ledger_entries",
-                "erp_cases",
-                "goods_receipts",
-                "purchase_orders",
-                "inventory_items",
-                "vendors",
+                "maintenance_requests",
+                "expenses",
+                "payments",
+                "rent_invoices",
+                "rental_agreements",
+                "tenants",
+                "rooms",
+                "buildings",
+                "users",
             ):
                 conn.execute(f"DROP TABLE IF EXISTS {tbl} CASCADE")
         init_db()
         return
 
     db_path = get_db_path()
-    if db_path.exists():
-        db_path.unlink()
+    for suffix in ("", "-wal", "-shm"):
+        p = Path(str(db_path) + suffix)
+        if p.exists():
+            p.unlink()
     init_db()

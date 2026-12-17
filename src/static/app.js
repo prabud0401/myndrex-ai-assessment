@@ -1,804 +1,865 @@
 const state = {
-  cases: [],
-  selectedCaseId: null,
-  deptFilter: "ALL",
-  policies: [],
-  selectedDocId: null,
-  highlightLineStart: null,
-  highlightLineEnd: null,
+  token: localStorage.getItem("waha_token") || null,
+  user: null,
+  buildings: [],
+  managers: [],
+  selectedBuildingId: null,
+  selectedFloor: null,
+  roomPage: 1,
+  tenantPage: 1,
+  invoicePage: 1,
 };
 
-function esc(val) {
-  if (val === null || val === undefined) return "";
-  return String(val)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+function esc(v) {
+  if (v === null || v === undefined) return "";
+  return String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-function fmtMoney(num, currency = "AED") {
-  const n = Number(num || 0);
-  return `${esc(currency)} ${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function aed(n) {
+  return "AED " + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 }
 
-function showToast(msg, isError = false) {
-  const el = document.getElementById("toast-banner");
+function toast(msg, isErr = false) {
+  const el = document.getElementById("toast");
   el.textContent = msg;
-  el.style.borderLeftColor = isError ? "#dc2626" : "#14b8a6";
+  el.style.borderLeftColor = isErr ? "#dc2626" : "#14b8a6";
   el.classList.remove("hidden");
-  clearTimeout(window.__toastTimer);
-  window.__toastTimer = setTimeout(() => el.classList.add("hidden"), 5500);
+  clearTimeout(window.__tt);
+  window.__tt = setTimeout(() => el.classList.add("hidden"), 5000);
 }
 
-async function api(path, options = {}) {
-  const res = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
+async function api(path, opts = {}) {
+  const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+  if (state.token) headers["Authorization"] = `Bearer ${state.token}`;
+  const res = await fetch(path, { ...opts, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const detail = data.detail || `HTTP ${res.status}`;
-    const err = new Error(detail);
+    if (res.status === 401 && state.token) {
+      logout();
+    }
+    const err = new Error(data.detail || `HTTP ${res.status}`);
     err.status = res.status;
     throw err;
   }
   return data;
 }
 
-function switchTab(tabName) {
-  document.querySelectorAll(".tab-btn").forEach((b) => {
-    b.classList.toggle("active", b.dataset.tab === tabName);
+function openModal(title, html) {
+  document.getElementById("modal-title").textContent = title;
+  document.getElementById("modal-body").innerHTML = html;
+  document.getElementById("modal-backdrop").classList.remove("hidden");
+}
+function closeModal() {
+  document.getElementById("modal-backdrop").classList.add("hidden");
+}
+
+async function loadDemoAccounts() {
+  const data = await api("/api/auth/demo-accounts");
+  const grid = document.getElementById("demo-accounts-grid");
+  grid.innerHTML = data.accounts
+    .map(
+      (a) => `
+      <button type="button" class="demo-acct-btn" data-email="${esc(a.email)}" data-pwd="${esc(a.password)}">
+        <div class="demo-acct-name">${esc(a.full_name)} <span class="pill-status ${a.role === "Owner" ? "ps-info" : "ps-ok"}">${esc(a.role)}</span></div>
+        <div class="demo-acct-cred">${esc(a.email)} / ${esc(a.password)}</div>
+        <div class="demo-acct-blds">${esc(a.assigned_buildings.join(" · "))}</div>
+      </button>
+    `
+    )
+    .join("");
+  grid.querySelectorAll(".demo-acct-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.getElementById("login-email").value = btn.dataset.email;
+      document.getElementById("login-password").value = btn.dataset.pwd;
+      doLogin(btn.dataset.email, btn.dataset.pwd);
+    });
   });
-  document.querySelectorAll(".tab-panel").forEach((p) => {
-    p.classList.toggle("hidden", p.id !== `tab-${tabName}`);
-    p.classList.toggle("active", p.id === `tab-${tabName}`);
+}
+
+async function doLogin(email, password) {
+  const errEl = document.getElementById("login-error");
+  errEl.classList.add("hidden");
+  try {
+    const res = await api("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    });
+    state.token = res.access_token;
+    state.user = res.user;
+    localStorage.setItem("waha_token", state.token);
+    await bootAuthenticatedApp();
+  } catch (e) {
+    errEl.textContent = e.message;
+    errEl.classList.remove("hidden");
+  }
+}
+
+function logout() {
+  state.token = null;
+  state.user = null;
+  state.selectedBuildingId = null;
+  localStorage.removeItem("waha_token");
+  document.getElementById("app-shell").classList.add("hidden");
+  document.getElementById("login-view").classList.remove("hidden");
+  loadDemoAccounts();
+}
+
+async function bootAuthenticatedApp() {
+  const [me, health] = await Promise.all([api("/api/auth/me"), api("/api/health")]);
+  state.user = me.user;
+
+  document.getElementById("login-view").classList.add("hidden");
+  document.getElementById("app-shell").classList.remove("hidden");
+
+  document.getElementById("role-badge").textContent = state.user.role === "Owner" ? "Business Owner (All 9 Buildings)" : "Property Manager (Scoped RBAC)";
+  document.getElementById("user-greeting").textContent = `${state.user.full_name} (${state.user.email}) · ${me.accessible_buildings.length} permitted building(s)`;
+
+  const aiBadge = document.getElementById("ai-mode-badge");
+  const isLive = health.ai_mode === "azure_ai_foundry_live";
+  aiBadge.textContent = health.ai_mode_label;
+  aiBadge.className = `badge ${isLive ? "badge-live" : "badge-offline"}`;
+
+  const dbBadge = document.getElementById("db-mode-badge");
+  dbBadge.textContent = health.database_backend === "postgresql" ? "Azure PostgreSQL (UAE North)" : "SQLite Local";
+
+  document.getElementById("btn-reset-portfolio").classList.toggle("hidden", state.user.role !== "Owner");
+
+  await refreshDashboard();
+  switchView("dashboard");
+}
+
+function switchView(viewName) {
+  document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === viewName));
+  document.querySelectorAll(".view-panel").forEach((p) => {
+    p.classList.toggle("hidden", p.id !== `view-${viewName}`);
+    p.classList.toggle("active", p.id === `view-${viewName}`);
   });
-  if (tabName === "erp") loadErpSnapshot();
-  if (tabName === "audit") loadAuditLedger();
-  if (tabName === "policies") renderPolicyVault();
+  if (viewName === "dashboard") refreshDashboard();
+  if (viewName === "buildings") loadBuildingsView();
+  if (viewName === "tenants") loadTenantsView();
+  if (viewName === "finance") loadFinanceView();
+  if (viewName === "maintenance") loadMaintenanceView();
+  if (viewName === "alerts") loadAlertsView();
+}
+
+function populateBuildingFilters() {
+  const opts = `<option value="">All Permitted Buildings (${state.buildings.length})</option>` +
+    state.buildings.map((b) => `<option value="${esc(b.building_id)}">${esc(b.building_id)} — ${esc(b.name)}</option>`).join("");
+  ["tnt-bld-filter", "fin-bld-filter", "mnt-bld-filter"].forEach((id) => {
+    const el = document.getElementById(id);
+    const cur = el.value;
+    el.innerHTML = opts;
+    if (cur) el.value = cur;
+  });
 }
 
 async function refreshDashboard() {
-  const dash = await api("/api/dashboard");
-  const modePill = document.getElementById("mode-pill");
-  const isLive = dash.agent_mode === "azure_ai_foundry_live";
-  modePill.textContent = isLive
-    ? `Azure AI Foundry Live${dash.foundry_deployment ? ` (${dash.foundry_deployment})` : ""}`
-    : "Offline Deterministic Fallback";
-  modePill.className = `badge-mode ${isLive ? "badge-mode-live" : "badge-mode-offline"}`;
+  const d = await api("/api/dashboard");
+  const k = d.kpis;
+  state.buildings = d.buildings;
+  populateBuildingFilters();
 
-  const dbPill = document.getElementById("db-pill");
-  if (dbPill) {
-    dbPill.textContent = dash.database_backend === "postgresql" ? "Azure PostgreSQL (UAE North)" : "SQLite Local";
-  }
-  const regionPill = document.getElementById("region-pill");
-  if (regionPill && dash.azure_services) {
-    const activeCount = Object.values(dash.azure_services).filter(Boolean).length;
-    regionPill.textContent = activeCount > 0 ? `AZURE UAE NORTH (${activeCount} SERVICES LIVE)` : "UAE SYNTHETIC ERP";
-  }
+  document.getElementById("dash-heading").textContent =
+    state.user.role === "Owner"
+      ? "Executive Portfolio Dashboard (All 9 Waha Residences Buildings)"
+      : `Property Manager Dashboard (${k.total_buildings} Assigned Buildings)`;
 
-  const fn = dash.four_numbers;
-  const t = fn.time_per_case;
-  const manualMin = (t.manual_baseline_seconds / 60).toFixed(1);
-  if (dash.counts.evaluated_cases > 0) {
-    document.getElementById("m-time-value").textContent = `${t.assisted_total_seconds}s vs ${manualMin}m`;
-    document.getElementById("m-time-sub").textContent =
-      `Agent check: ${t.agent_avg_ms} ms + ${t.human_review_allowance_seconds}s human sign-off (manual baseline ${t.manual_baseline_seconds}s)`;
-  } else {
-    document.getElementById("m-time-value").textContent = `— vs ${manualMin}m`;
-    document.getElementById("m-time-sub").textContent = "Click 'Evaluate All Open Cases' to measure live agent runtimes";
-  }
+  document.getElementById("kpi-grid").innerHTML = `
+    <div class="kpi-card teal"><div class="kpi-lbl">Portfolio Scale</div><div class="kpi-val">${k.total_buildings} Bldgs · ${k.total_rooms.toLocaleString()}</div><div class="kpi-sub">Total synthetic residential rooms</div></div>
+    <div class="kpi-card ok"><div class="kpi-lbl">Occupancy Rate</div><div class="kpi-val">${k.portfolio_occupancy_pct}%</div><div class="kpi-sub">${k.occupied_rooms.toLocaleString()} occupied · ${k.vacant_rooms.toLocaleString()} vacant · ${k.maintenance_rooms} maint.</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Expected Monthly Rent</div><div class="kpi-val">${aed(k.expected_monthly_rent_aed)}</div><div class="kpi-sub">Current billing cycle (Dec 2026)</div></div>
+    <div class="kpi-card ok"><div class="kpi-lbl">Actual Collections</div><div class="kpi-val">${aed(k.actual_collections_aed)}</div><div class="kpi-sub">${k.collection_rate_pct}% collection rate</div></div>
+    <div class="kpi-card err"><div class="kpi-lbl">Outstanding Payments</div><div class="kpi-val">${aed(k.outstanding_payments_aed)}</div><div class="kpi-sub">${k.overdue_invoices_count} overdue/partial (${aed(k.overdue_amount_aed)})</div></div>
+    <div class="kpi-card warn"><div class="kpi-lbl">Monthly Operating Expenses</div><div class="kpi-val">${aed(k.monthly_expenses_aed)}</div><div class="kpi-sub">DEWA, chiller, security, cleaning, maintenance</div></div>
+    <div class="kpi-card teal"><div class="kpi-lbl">Est. Operating Profit</div><div class="kpi-val">${aed(k.estimated_operating_profit_aed)}</div><div class="kpi-sub">Actual collections minus operating expenses</div></div>
+    <div class="kpi-card warn"><div class="kpi-lbl">Open Maintenance</div><div class="kpi-val">${k.open_maintenance_tickets}</div><div class="kpi-sub">${k.maintenance_rooms} rooms marked Under maintenance</div></div>
+  `;
 
-  document.getElementById("m-errors-value").textContent = String(fn.errors_caught);
-  document.getElementById("m-cleared-value").textContent = `${fn.items_cleared.cleared} / ${fn.items_cleared.total}`;
-  document.getElementById("m-cleared-sub").textContent =
-    `${fn.items_cleared.evaluated} evaluated · ${dash.counts.pending_approvals} awaiting human sign-off`;
-  document.getElementById("m-hours-value").textContent = `${fn.hours_returned.measured_on_batch_hours} hrs`;
-  document.getElementById("m-hours-sub").textContent =
-    `~${fn.hours_returned.projected_monthly_hours_at_400_cases} hrs/mo @ 400 cases (${fn.hours_returned.formula})`;
+  const a = d.alerts_summary;
+  document.getElementById("dash-alerts-strip").innerHTML = `
+    <div class="alert-mini"><strong style="color:#dc2626">${a.overdue_invoices}</strong><span>Overdue / Partial Rent</span></div>
+    <div class="alert-mini"><strong style="color:#b45309">${a.expiring_agreements_30d}</strong><span>Leases Expiring (30d)</span></div>
+    <div class="alert-mini"><strong>${a.vacant_rooms}</strong><span>Vacant Available Rooms</span></div>
+    <div class="alert-mini"><strong style="color:#b45309">${a.unresolved_maintenance}</strong><span>Unresolved Maintenance</span></div>
+    <div class="alert-mini"><strong style="color:#dc2626">${a.underperforming_buildings}</strong><span>Buildings &lt;75% Occ.</span></div>
+  `;
 
-  document.getElementById("tab-ledger-count").textContent = String(dash.counts.ledger_entries);
-  document.getElementById("tab-audit-count").textContent = String(dash.counts.audit_events);
+  document.getElementById("dash-buildings-table").innerHTML = `
+    <table>
+      <thead>
+        <tr>
+          <th>Building</th><th>Assigned Manager</th><th>Rooms</th><th>Occupancy</th>
+          <th>Expected Rent</th><th>Collected</th><th>Overdue</th><th>Expenses</th><th>Est. Profit</th><th>Status</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        ${d.buildings
+          .map((b) => {
+            const cls = b.occupancy_pct < 75 ? "low" : b.occupancy_pct < 83 ? "mid" : "";
+            const flagCls = b.performance_flag === "Healthy" ? "ps-ok" : b.performance_flag === "Watch" ? "ps-warn" : "ps-err";
+            return `
+              <tr class="clickable" onclick="drillIntoBuilding('${esc(b.building_id)}')">
+                <td><strong>${esc(b.building_id)}</strong> ${esc(b.name)}<br/><span class="muted">${esc(b.district)}</span></td>
+                <td>${esc(b.manager_name)}</td>
+                <td>${b.occupied_rooms} / ${b.total_rooms}</td>
+                <td><span class="occ-bar-bg"><span class="occ-bar-fill ${cls}" style="width:${b.occupancy_pct}%"></span></span><strong>${b.occupancy_pct}%</strong></td>
+                <td>${aed(b.expected_rent_aed)}</td>
+                <td>${aed(b.actual_collections_aed)}</td>
+                <td style="color:${b.overdue_amount_aed > 180000 ? "#dc2626" : "inherit"};font-weight:700;">${aed(b.overdue_amount_aed)} (${b.overdue_invoices_count})</td>
+                <td>${aed(b.expenses_aed)}</td>
+                <td><strong>${aed(b.operating_profit_aed)}</strong></td>
+                <td><span class="pill-status ${flagCls}">${esc(b.performance_flag)}</span></td>
+                <td><button class="btn btn-secondary btn-sm">Inspect →</button></td>
+              </tr>
+            `;
+          })
+          .join("")}
+      </tbody>
+    </table>
+  `;
 }
 
-async function loadCases() {
-  const data = await api("/api/cases");
-  state.cases = data.cases;
-  if (!state.selectedCaseId && state.cases.length > 0) {
-    state.selectedCaseId = state.cases[0].case_id;
-  }
-  renderCasesSidebar();
-  if (state.selectedCaseId) {
-    await loadCaseDetail(state.selectedCaseId);
-  }
+function drillIntoBuilding(buildingId) {
+  state.selectedBuildingId = buildingId;
+  state.selectedFloor = null;
+  state.roomPage = 1;
+  switchView("buildings");
 }
 
-function renderCasesSidebar() {
-  const listEl = document.getElementById("cases-list");
-  const filtered = state.cases.filter(
-    (c) => state.deptFilter === "ALL" || c.department === state.deptFilter
-  );
+async function loadBuildingsView() {
+  const data = await api("/api/buildings");
+  state.buildings = data.buildings;
+  state.managers = data.managers;
+  populateBuildingFilters();
 
-  document.querySelectorAll("#dept-filters .chip").forEach((btn) => {
-    if (btn.dataset.dept === "ALL") {
-      btn.textContent = `All (${state.cases.length})`;
-    }
-    btn.classList.toggle("active", btn.dataset.dept === state.deptFilter);
-  });
-
-  if (filtered.length === 0) {
-    listEl.innerHTML = `<div class="empty-state">No cases in this filter.</div>`;
-    return;
+  if (!state.selectedBuildingId && state.buildings.length > 0) {
+    state.selectedBuildingId = state.buildings[0].building_id;
   }
 
-  listEl.innerHTML = filtered
-    .map((c) => {
-      const errTag =
-        c.errors_caught_count > 0
-          ? `<span style="color:#dc2626;font-weight:700;">${c.errors_caught_count} error(s) caught</span>`
-          : `<span>${esc(c.department)}</span>`;
+  document.getElementById("buildings-cards-grid").innerHTML = state.buildings
+    .map((b) => {
+      const reassignHtml =
+        state.user.role === "Owner"
+          ? `
+            <div style="display:flex;gap:6px;align-items:center;margin-top:4px;">
+              <select class="mgr-select" data-bld="${esc(b.building_id)}" style="flex:1;font-size:0.76rem;padding:4px 6px;">
+                ${state.managers.map((m) => `<option value="${esc(m.user_id)}" ${m.user_id === b.manager_id ? "selected" : ""}>${esc(m.full_name)}</option>`).join("")}
+              </select>
+              <button class="btn btn-secondary btn-sm btn-reassign" data-bld="${esc(b.building_id)}">Reassign</button>
+            </div>
+          `
+          : `<div class="muted">Manager: <strong>${esc(b.manager_name)}</strong></div>`;
+
       return `
-        <div class="case-item ${c.case_id === state.selectedCaseId ? "selected" : ""}" data-case-id="${esc(c.case_id)}">
-          <div class="case-item-top">
-            <span class="case-id">${esc(c.case_id)}</span>
-            <span class="status-badge st-${esc(c.status)}">${esc(c.status.replace(/_/g, " "))}</span>
+        <div class="bld-card ${b.building_id === state.selectedBuildingId ? "selected" : ""}">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>${esc(b.building_id)} · ${esc(b.name)}</strong>
+            <span class="pill-status ${b.occupancy_pct < 75 ? "ps-err" : "ps-ok"}">${b.occupancy_pct}%</span>
           </div>
-          <div class="case-title">${esc(c.title)}</div>
-          <div class="case-meta">
-            ${errTag}
-            <strong>${fmtMoney(c.total_aed, c.currency === "AED" ? "AED" : "AED-eq")}</strong>
-          </div>
+          <div class="muted">${esc(b.district)} · ${b.total_rooms} rooms (${b.vacant_rooms} available · ${b.maintenance_rooms} maint.)</div>
+          <div style="font-size:0.78rem;">Collected: <strong>${aed(b.actual_collections_aed)}</strong> · Overdue: <strong style="color:#dc2626;">${aed(b.overdue_amount_aed)}</strong></div>
+          ${reassignHtml}
+          <button class="btn btn-primary btn-sm" onclick="selectBuildingExplorer('${esc(b.building_id)}')">Open ${b.total_rooms}-Room Explorer</button>
         </div>
       `;
     })
     .join("");
 
-  listEl.querySelectorAll(".case-item").forEach((el) => {
-    el.addEventListener("click", () => {
-      state.selectedCaseId = el.dataset.caseId;
-      renderCasesSidebar();
-      loadCaseDetail(state.selectedCaseId);
+  document.querySelectorAll(".btn-reassign").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const bid = btn.dataset.bld;
+      const mgrId = document.querySelector(`.mgr-select[data-bld="${bid}"]`).value;
+      try {
+        const res = await api(`/api/buildings/${encodeURIComponent(bid)}/manager`, {
+          method: "PATCH",
+          body: JSON.stringify({ manager_id: mgrId }),
+        });
+        toast(`Reassigned ${res.building_name} to ${res.new_manager.full_name}.`);
+        await loadBuildingsView();
+      } catch (e) {
+        toast(e.message, true);
+      }
     });
   });
+
+  if (state.selectedBuildingId) {
+    await loadRoomExplorer();
+  }
 }
 
-async function loadCaseDetail(caseId) {
-  const pane = document.getElementById("case-detail-pane");
-  const detail = await api(`/api/cases/${encodeURIComponent(caseId)}`);
-  const c = detail.case;
-  const erp = detail.linked_erp || {};
-  const run = detail.latest_run;
-  const prop = detail.latest_proposal;
+function selectBuildingExplorer(bid) {
+  state.selectedBuildingId = bid;
+  state.selectedFloor = null;
+  state.roomPage = 1;
+  loadBuildingsView();
+}
 
-  const canEvaluate = !["APPROVED_POSTED", "HOLD_FLAGGED", "REJECTED_DUPLICATE"].includes(c.status);
+async function loadRoomExplorer() {
+  const card = document.getElementById("room-explorer-card");
+  card.classList.remove("hidden");
+  const detail = await api(`/api/buildings/${encodeURIComponent(state.selectedBuildingId)}`);
+  const b = detail.building;
 
-  let erpCards = "";
-  if (erp.vendor) {
-    erpCards += `<div class="kv-box"><strong>Vendor Master</strong>${esc(erp.vendor.name)} (${esc(erp.vendor.vendor_id)})<br/>TRN: <code>${esc(erp.vendor.trn)}</code> · Status: <b>${esc(erp.vendor.status)}</b></div>`;
-  }
-  if (erp.purchase_order) {
-    const p = erp.purchase_order;
-    erpCards += `<div class="kv-box"><strong>Purchase Order (${esc(p.po_number)})</strong>SKU: <code>${esc(p.sku)}</code> · Qty: ${esc(p.ordered_qty)}<br/>Agreed Unit: ${fmtMoney(p.agreed_unit_price_aed)}</div>`;
-  }
-  if (erp.goods_receipt) {
-    const g = erp.goods_receipt;
-    erpCards += `<div class="kv-box"><strong>Goods Receipt (${esc(g.grn_number)})</strong>Received: ${esc(g.received_qty)} · Damaged: ${esc(g.damaged_qty)}<br/>Inspector: ${esc(g.inspected_by)}</div>`;
-  }
-  if (erp.inventory_item) {
-    const it = erp.inventory_item;
-    erpCards += `<div class="kv-box"><strong>Warehouse SKU (${esc(it.sku)})</strong>On Hand: <b>${esc(it.on_hand_qty)}</b> · Reorder Point: <b>${esc(it.reorder_point_qty)}</b><br/>Catalogue Unit Cost: ${fmtMoney(it.unit_cost_aed)}</div>`;
-  }
+  document.getElementById("explorer-title").textContent = `${b.building_id} — ${b.name} (${b.total_rooms} Rooms)`;
+  document.getElementById("explorer-sub").textContent = `Manager: ${b.manager_name} · Occupied: ${b.occupied_rooms} · Available: ${b.vacant_rooms} · Under maintenance: ${b.maintenance_rooms}`;
 
-  let runHtml = "";
-  if (!run) {
-    runHtml = `
-      <div class="panel-card">
-        <h3>Governed AI Agent Evaluation</h3>
-        <p class="muted">Not evaluated yet. Click <strong>Run Cited AI Agent</strong> above to retrieve company SOPs, verify every line against source clauses, and prepare an approval proposal or rule-silence escalation.</p>
-      </div>
-    `;
-  } else {
-    const silentBanner =
-      run.outcome === "ESCALATED_RULE_SILENT"
-        ? `
-          <div class="silent-banner">
-            <h3>SAFE STOP — POLICY IS SILENT (ESCALATED TO ${esc(run.required_approver_role.toUpperCase())})</h3>
-            <p style="margin:0 0 8px;font-size:0.86rem;"><strong>Rule Gap Detected:</strong> ${esc(run.rule_gap_reason)}</p>
-            <div style="font-size:0.79rem;color:#78350f;">
-              <strong>Documents Searched (${run.searched_docs.length}):</strong> ${run.searched_docs.map((d) => `<code>${esc(d)}</code>`).join(" · ")}
-              <br/><strong>ERP Mutation Guard:</strong> <code>ZERO WRITES PERFORMED</code> — routed to human leadership instead of guessing.
-            </div>
-          </div>
-        `
-        : "";
+  const chips = [
+    `<button class="chip ${state.selectedFloor === null ? "active" : ""}" onclick="pickFloor(null)">All Floors (${b.floors_count})</button>`,
+    ...detail.floors.map(
+      (f) =>
+        `<button class="chip ${state.selectedFloor === f.floor_number ? "active" : ""}" onclick="pickFloor(${f.floor_number})">F${f.floor_number} (${f.available} avail)</button>`
+    ),
+  ];
+  document.getElementById("floor-chips").innerHTML = chips.join("");
 
-    const findingsHtml = run.findings
-      .map((f) => {
-        const cites = f.citations
-          .map(
-            (cit) => `
-            <div class="citation-box">
-              <button type="button" class="cite-link" data-doc="${esc(cit.doc_id)}" data-start="${cit.line_start}" data-end="${cit.line_end}">
-                [${esc(cit.clause_id)}] ${esc(cit.source_file)} : L${cit.line_start}–L${cit.line_end}
-              </button>
-              <span class="cite-quote">"${esc(cit.quote)}"</span>
-            </div>
-          `
-          )
-          .join("");
-        return `
-          <div class="finding-card f-${esc(f.status)}">
-            <div class="finding-head">
-              <span>${esc(f.check_name)}</span>
-              <span class="status-badge st-${f.status === "PASS" ? "APPROVED_POSTED" : f.status === "FAIL" ? "HOLD_FLAGGED" : f.status === "SILENT" ? "ESCALATED_RULE_SILENT" : "PENDING_APPROVAL"}">${esc(f.status)}</span>
-            </div>
-            <div style="font-size:0.85rem;">${esc(f.statement)}</div>
-            <div style="font-size:0.76rem;color:#64748b;margin-top:4px;">ERP Evidence: <code>${esc(f.erp_evidence)}</code></div>
-            ${cites}
-          </div>
-        `;
-      })
-      .join("");
+  const params = new URLSearchParams({ page: String(state.roomPage), page_size: "30" });
+  if (state.selectedFloor !== null) params.set("floor", String(state.selectedFloor));
+  const st = document.getElementById("rm-status-filter").value;
+  const rt = document.getElementById("rm-type-filter").value;
+  const q = document.getElementById("rm-search").value.trim();
+  if (st) params.set("status", st);
+  if (rt) params.set("room_type", rt);
+  if (q) params.set("search", q);
 
-    runHtml = `
-      ${silentBanner}
-      <div class="panel-card">
-        <div class="section-head">
-          <div>
-            <h3>Cited AI Agent Brief (<code>${esc(run.run_id)}</code> · ${run.duration_ms} ms)</h3>
-            <p class="muted">${esc(run.summary)}</p>
-          </div>
-          <span class="badge-env" style="background:#ecfdf5;color:#059669;border-color:#6ee7b7;">
-            ${run.citations.length} Verbatim Citations Verified
-          </span>
-        </div>
-        <div style="font-size:0.77rem;color:#475569;margin-bottom:8px;">
-          <strong>ERP Records Read:</strong> ${run.records_read.map((r) => `<code>${esc(r)}</code>`).join(" ")}
-        </div>
-        <div class="finding-list">${findingsHtml}</div>
-      </div>
-    `;
-  }
-
-  let proposalHtml = "";
-  if (prop) {
-    const isPending = prop.status === "PENDING_APPROVAL";
-    proposalHtml = `
-      <div class="panel-card approval-card ${isPending ? "" : "decided"}">
-        <div class="section-head">
-          <div>
-            <h3>Human-in-the-Loop Approval Gate (<code>${esc(prop.proposal_id)}</code>)</h3>
-            <p class="muted">
-              Proposed Action: <code>${esc(prop.proposed_action)}</code> · Required Tier: <strong>${esc(prop.required_approver_role)}</strong>
-            </p>
-          </div>
-          <span class="status-badge st-${isPending ? "PENDING_APPROVAL" : prop.status === "APPROVED" ? "APPROVED_POSTED" : "REJECTED_BY_APPROVER"}">
-            ${esc(prop.status)}
-          </span>
-        </div>
-
-        <div class="diff-grid">
-          <div>
-            <div style="font-size:0.74rem;font-weight:700;color:#475569;margin-bottom:4px;">BEFORE HUMAN SIGN-OFF</div>
-            <div class="diff-box">${esc(JSON.stringify(prop.before_state, null, 2))}</div>
-          </div>
-          <div>
-            <div style="font-size:0.74rem;font-weight:700;color:#475569;margin-bottom:4px;">PROPOSED ERP STATE ON APPROVAL</div>
-            <div class="diff-box">${esc(JSON.stringify(prop.after_state, null, 2))}</div>
-          </div>
-        </div>
-
-        ${
-          isPending
-            ? `
-          <div class="approval-form">
-            <label>Human Approver Name
-              <input type="text" id="ap-name" value="Sarah Al Maktoum" />
-            </label>
-            <label>Approver Role
-              <input type="text" id="ap-role" value="${esc(prop.required_approver_role)}" />
-            </label>
-            <label>Sign-Off Note (Recorded in SHA-256 Audit Ledger)
-              <input type="text" id="ap-note" value="Verified cited SOP clauses and linked ERP records." />
-            </label>
-          </div>
-          <div class="approval-btns">
-            <button class="btn btn-approve" id="btn-approve-prop" data-prop-id="${esc(prop.proposal_id)}">
-              Approve &amp; Sign (Commit to ERP)
-            </button>
-            <button class="btn btn-reject" id="btn-reject-prop" data-prop-id="${esc(prop.proposal_id)}">
-              Reject Proposal
-            </button>
-          </div>
-        `
-            : `
-          <div style="font-size:0.83rem;color:#065f46;margin-top:8px;">
-            <strong>Signed Decision:</strong> ${esc(prop.status)} by <strong>${esc(prop.decided_by)}</strong> (${esc(prop.decided_role)}) at <code>${esc(prop.decided_at)}</code>
-            <br/><strong>Note:</strong> "${esc(prop.decision_note)}" · Idempotency Key: <code>${esc(prop.idempotency_key)}</code>
-          </div>
-          <div class="approval-btns">
-            <button class="btn btn-secondary btn-sm" id="btn-test-idempotency" data-prop-id="${esc(prop.proposal_id)}">
-              Test Double-Submit Guard (Expect HTTP 409)
-            </button>
-          </div>
-        `
-        }
-      </div>
-    `;
-  }
-
-  pane.innerHTML = `
-    <div class="panel-card" style="margin-bottom:0;">
-      <div class="detail-header">
-        <div>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <span class="case-id">${esc(c.case_id)}</span>
-            <span class="status-badge st-${esc(c.status)}">${esc(c.status.replace(/_/g, " "))}</span>
-            <span style="font-size:0.77rem;color:#64748b;">${esc(c.department)} · ${esc(c.case_type)}</span>
-          </div>
-          <h2>${esc(c.title)}</h2>
-          <div class="muted">
-            Submitted by: <strong>${esc(c.submitted_by)}</strong> · Net: <strong>${fmtMoney(c.amount_aed)}</strong> · VAT: <strong>${fmtMoney(c.vat_aed)}</strong> · Currency: <code>${esc(c.currency)}</code>
-          </div>
-        </div>
-        <div>
-          <button class="btn btn-primary" id="btn-eval-one" ${canEvaluate ? "" : "disabled"}>
-            ${run ? "Re-Run Cited AI Agent" : "Run Cited AI Agent"}
-          </button>
-        </div>
-      </div>
-
-      <div class="kv-grid">
-        ${erpCards}
-        <div class="kv-box">
-          <strong>Case Payload</strong>
-          <code>${esc(JSON.stringify(c.payload))}</code>
-        </div>
-      </div>
-    </div>
-
-    ${proposalHtml}
-    ${runHtml}
+  const data = await api(`/api/buildings/${encodeURIComponent(state.selectedBuildingId)}/rooms?${params}`);
+  document.getElementById("rooms-table-wrap").innerHTML = `
+    <table>
+      <thead><tr><th>Room #</th><th>Floor</th><th>Type</th><th>Monthly Rent</th><th>Status</th><th>Active Tenant</th><th>Lease End</th><th>Actions</th></tr></thead>
+      <tbody>
+        ${data.rooms
+          .map((r) => {
+            const stCls = r.status === "Available" ? "ps-ok" : r.status === "Occupied" ? "ps-info" : r.status === "Under maintenance" ? "ps-err" : "ps-warn";
+            const onboardBtn =
+              r.status === "Available"
+                ? `<button class="btn btn-approve btn-sm" onclick="openOnboardModal('${esc(r.building_id)}','${esc(r.room_id)}','${esc(r.room_number)}',${r.monthly_rent_aed})">Onboard Tenant</button>`
+                : "";
+            const maintBtn = `<button class="btn btn-secondary btn-sm" onclick="openMaintModal('${esc(r.building_id)}','${esc(r.room_id)}','${esc(r.room_number)}')">+ Maint</button>`;
+            return `
+              <tr>
+                <td><strong>${esc(r.room_number)}</strong> <code>${esc(r.room_id)}</code></td>
+                <td>Floor ${r.floor_number}</td>
+                <td>${esc(r.room_type)}</td>
+                <td>${aed(r.monthly_rent_aed)}</td>
+                <td><span class="pill-status ${stCls}">${esc(r.status)}</span></td>
+                <td>${r.tenant_name ? esc(r.tenant_name) : "<span class='muted'>—</span>"}</td>
+                <td>${r.lease_end_date ? esc(r.lease_end_date) : "—"}</td>
+                <td style="display:flex;gap:6px;">${onboardBtn}${maintBtn}</td>
+              </tr>
+            `;
+          })
+          .join("")}
+      </tbody>
+    </table>
   `;
-
-  const evalBtn = document.getElementById("btn-eval-one");
-  if (evalBtn) {
-    evalBtn.addEventListener("click", async () => {
-      evalBtn.disabled = true;
-      evalBtn.textContent = "Evaluating SOPs...";
-      try {
-        const res = await api(`/api/cases/${encodeURIComponent(c.case_id)}/evaluate`, {
-          method: "POST",
-          body: JSON.stringify({ actor: "Amina Al Zaabi", actor_role: "ERP Operations Analyst" }),
-        });
-        showToast(
-          res.outcome === "ESCALATED_RULE_SILENT"
-            ? `${c.case_id}: Agent safely stopped (Rule Silent) and escalated to ${res.required_approver_role}.`
-            : `${c.case_id}: Verified ${res.citations.length} citations -> queued ${res.proposed_action} for human approval.`
-        );
-        await refreshAll(c.case_id);
-      } catch (e) {
-        showToast(`Evaluation error: ${e.message}`, true);
-        evalBtn.disabled = false;
-      }
-    });
-  }
-
-  pane.querySelectorAll(".cite-link").forEach((link) => {
-    link.addEventListener("click", () => {
-      state.selectedDocId = link.dataset.doc;
-      state.highlightLineStart = Number(link.dataset.start);
-      state.highlightLineEnd = Number(link.dataset.end);
-      switchTab("policies");
-    });
-  });
-
-  const approveBtn = document.getElementById("btn-approve-prop");
-  const rejectBtn = document.getElementById("btn-reject-prop");
-  if (approveBtn) {
-    approveBtn.addEventListener("click", () => submitDecision(approveBtn.dataset.propId, "APPROVE", c.case_id));
-  }
-  if (rejectBtn) {
-    rejectBtn.addEventListener("click", () => submitDecision(rejectBtn.dataset.propId, "REJECT", c.case_id));
-  }
-
-  const idemBtn = document.getElementById("btn-test-idempotency");
-  if (idemBtn) {
-    idemBtn.addEventListener("click", async () => {
-      try {
-        await api(`/api/approvals/${encodeURIComponent(idemBtn.dataset.propId)}/decide`, {
-          method: "POST",
-          body: JSON.stringify({
-            decision: "APPROVE",
-            decided_by: "Duplicate Click Test",
-            decided_role: "Finance Controller",
-            decision_note: "Testing idempotency lock",
-          }),
-        });
-      } catch (e) {
-        showToast(`HTTP ${e.status} Double-Submit Blocked: ${e.message}`);
-      }
-    });
-  }
-}
-
-async function submitDecision(proposalId, decision, caseId) {
-  const decided_by = document.getElementById("ap-name").value.trim() || "Sarah Al Maktoum";
-  const decided_role = document.getElementById("ap-role").value.trim() || "Finance Controller";
-  const decision_note = document.getElementById("ap-note").value.trim();
-  try {
-    const res = await api(`/api/approvals/${encodeURIComponent(proposalId)}/decide`, {
-      method: "POST",
-      body: JSON.stringify({ decision, decided_by, decided_role, decision_note }),
-    });
-    const mut = res.erp_mutation;
-    const suffix = mut.committed ? ` Committed to ${mut.table} (${mut.record_id}).` : " No ERP ledger mutation.";
-    showToast(`Decision ${decision} signed by ${decided_by}.${suffix}`);
-    await refreshAll(caseId);
-  } catch (e) {
-    showToast(`Approval error (${e.status || ""}): ${e.message}`, true);
-  }
-}
-
-async function loadErpSnapshot() {
-  const snap = await api("/api/erp/snapshot");
-
-  document.getElementById("erp-ledger-table").innerHTML =
-    snap.ledger_entries.length === 0
-      ? `<p class="muted">No ledger postings yet — approve a clean proposal in the Workbench to see atomic General Ledger posting.</p>`
-      : `<table>
-          <thead><tr><th>Entry ID</th><th>Case</th><th>Type</th><th>GL Account</th><th>Net AED</th><th>VAT AED</th><th>Total AED</th><th>Signed By</th><th>Posted At</th></tr></thead>
-          <tbody>
-            ${snap.ledger_entries
-              .map(
-                (l) => `<tr>
-                  <td><code>${esc(l.entry_id)}</code></td>
-                  <td><code>${esc(l.case_id)}</code></td>
-                  <td>${esc(l.entry_type)}</td>
-                  <td><code>${esc(l.account_code)}</code></td>
-                  <td>${fmtMoney(l.amount_aed)}</td>
-                  <td>${fmtMoney(l.vat_aed)}</td>
-                  <td><strong>${fmtMoney(l.total_aed)}</strong></td>
-                  <td>${esc(l.approved_by)} (${esc(l.approved_role)})</td>
-                  <td><code>${esc(l.posted_at)}</code></td>
-                </tr>`
-              )
-              .join("")}
-          </tbody>
-        </table>`;
-
-  document.getElementById("erp-po-table").innerHTML = `<table>
-    <thead><tr><th>PO Number</th><th>Vendor</th><th>SKU</th><th>Qty</th><th>Unit AED</th><th>Total Incl. VAT</th><th>Status</th></tr></thead>
-    <tbody>
-      ${snap.purchase_orders
-        .map(
-          (p) => `<tr>
-            <td><code>${esc(p.po_number)}</code></td>
-            <td><code>${esc(p.vendor_id)}</code></td>
-            <td><code>${esc(p.sku)}</code></td>
-            <td>${esc(p.ordered_qty)}</td>
-            <td>${fmtMoney(p.agreed_unit_price_aed)}</td>
-            <td>${fmtMoney(p.total_aed)}</td>
-            <td><span class="status-badge st-APPROVED_POSTED">${esc(p.status)}</span></td>
-          </tr>`
-        )
-        .join("")}
-    </tbody>
-  </table>`;
-
-  document.getElementById("erp-grn-table").innerHTML = `<table>
-    <thead><tr><th>GRN</th><th>PO Ref</th><th>Received</th><th>Damaged</th><th>Date</th><th>Inspector</th></tr></thead>
-    <tbody>
-      ${snap.goods_receipts
-        .map(
-          (g) => `<tr>
-            <td><code>${esc(g.grn_number)}</code></td>
-            <td><code>${esc(g.po_number)}</code></td>
-            <td>${esc(g.received_qty)}</td>
-            <td>${esc(g.damaged_qty)}</td>
-            <td>${esc(g.received_date)}</td>
-            <td>${esc(g.inspected_by)}</td>
-          </tr>`
-        )
-        .join("")}
-    </tbody>
-  </table>`;
-
-  document.getElementById("erp-vendors-table").innerHTML = `<table>
-    <thead><tr><th>Vendor ID</th><th>Name</th><th>UAE 15-Digit TRN</th><th>Emirate</th><th>Status</th></tr></thead>
-    <tbody>
-      ${snap.vendors
-        .map(
-          (v) => `<tr>
-            <td><code>${esc(v.vendor_id)}</code></td>
-            <td>${esc(v.name)}</td>
-            <td><code>${esc(v.trn)}</code></td>
-            <td>${esc(v.emirate)}</td>
-            <td><span class="status-badge ${v.status === "APPROVED" ? "st-APPROVED_POSTED" : "st-HOLD_FLAGGED"}">${esc(v.status)}</span></td>
-          </tr>`
-        )
-        .join("")}
-    </tbody>
-  </table>`;
-
-  document.getElementById("erp-items-table").innerHTML = `<table>
-    <thead><tr><th>SKU</th><th>Item</th><th>On Hand</th><th>Reorder Pt</th><th>Unit Cost</th><th>Warehouse</th></tr></thead>
-    <tbody>
-      ${snap.inventory_items
-        .map(
-          (i) => `<tr>
-            <td><code>${esc(i.sku)}</code></td>
-            <td>${esc(i.name)}</td>
-            <td><strong>${esc(i.on_hand_qty)}</strong></td>
-            <td>${esc(i.reorder_point_qty)}</td>
-            <td>${fmtMoney(i.unit_cost_aed)}</td>
-            <td><code>${esc(i.warehouse_location)}</code></td>
-          </tr>`
-        )
-        .join("")}
-    </tbody>
-  </table>`;
-}
-
-async function loadPolicies() {
-  const data = await api("/api/policies");
-  state.policies = data.documents;
-  if (!state.selectedDocId && state.policies.length > 0) {
-    state.selectedDocId = state.policies[0].doc_id;
-  }
-}
-
-function renderPolicyVault() {
-  const listPane = document.getElementById("policy-doc-list");
-  const viewPane = document.getElementById("policy-doc-viewer");
-  if (!state.policies.length) return;
-
-  listPane.innerHTML = state.policies
-    .map(
-      (d) => `
-      <button class="policy-doc-btn ${d.doc_id === state.selectedDocId ? "active" : ""}" data-doc-id="${esc(d.doc_id)}">
-        <div style="font-weight:700;font-size:0.88rem;">${esc(d.doc_id)}</div>
-        <div style="font-size:0.77rem;color:#475569;margin-top:2px;">${esc(d.doc_title)}</div>
-        <div style="font-size:0.72rem;color:#0f766e;margin-top:5px;"><code>${esc(d.source_file)}</code> · ${d.clauses_count} clauses</div>
-      </button>
-    `
-    )
-    .join("");
-
-  listPane.querySelectorAll(".policy-doc-btn").forEach((b) => {
-    b.addEventListener("click", () => {
-      state.selectedDocId = b.dataset.docId;
-      state.highlightLineStart = null;
-      state.highlightLineEnd = null;
-      renderPolicyVault();
-    });
-  });
-
-  const doc = state.policies.find((d) => d.doc_id === state.selectedDocId) || state.policies[0];
-  viewPane.innerHTML = `
-    <div class="section-head">
-      <div>
-        <h3>${esc(doc.doc_title)}</h3>
-        <p class="muted">Source File: <code>${esc(doc.source_file)}</code> (${doc.line_count} lines)</p>
-      </div>
-    </div>
-    <div>
-      ${doc.lines
-        .map((ln) => {
-          const hl =
-            state.highlightLineStart &&
-            ln.line_number >= state.highlightLineStart &&
-            ln.line_number <= state.highlightLineEnd;
-          return `<div class="policy-line ${hl ? "highlighted" : ""}" id="pline-${ln.line_number}">
-            <span class="line-no">L${ln.line_number}</span>
-            <span>${esc(ln.text) || "&nbsp;"}</span>
-          </div>`;
-        })
-        .join("")}
+  document.getElementById("rooms-pagination").innerHTML = `
+    <span>Showing page <strong>${data.page}</strong> of <strong>${data.total_pages}</strong> (${data.total_items} matching rooms)</span>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-secondary btn-sm" ${data.page <= 1 ? "disabled" : ""} onclick="changeRoomPage(${data.page - 1})">← Prev</button>
+      <button class="btn btn-secondary btn-sm" ${data.page >= data.total_pages ? "disabled" : ""} onclick="changeRoomPage(${data.page + 1})">Next →</button>
     </div>
   `;
-
-  if (state.highlightLineStart) {
-    const target = document.getElementById(`pline-${state.highlightLineStart}`);
-    if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
-  }
 }
 
-async function loadAuditLedger() {
-  const data = await api("/api/audit");
-  const badge = document.getElementById("audit-chain-badge");
-  const integ = data.integrity;
-  badge.textContent = integ.valid
-    ? `SHA-256 Chain Verified (${integ.events_checked} events · Head ${integ.head_hash.slice(0, 12)}...)`
-    : `TAMPER DETECTED at seq ${integ.broken_at_seq}`;
+function pickFloor(f) { state.selectedFloor = f; state.roomPage = 1; loadRoomExplorer(); }
+function changeRoomPage(p) { state.roomPage = p; loadRoomExplorer(); }
 
-  document.getElementById("audit-events-list").innerHTML = data.events
-    .map(
-      (ev) => `
-      <div class="audit-item">
-        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-          <div>
-            <strong>#${ev.seq} · ${esc(ev.event_type)}</strong>
-            ${ev.case_id ? ` · Case <code>${esc(ev.case_id)}</code>` : ""}
-            ${ev.proposal_id ? ` · Proposal <code>${esc(ev.proposal_id)}</code>` : ""}
-          </div>
-          <div style="color:#64748b;font-size:0.76rem;">
-            Actor: <strong>${esc(ev.actor)}</strong> (${esc(ev.actor_role)}) · <code>${esc(ev.timestamp)}</code>
-          </div>
-        </div>
-        <div style="margin-top:6px;font-size:0.78rem;color:#334155;">
-          <strong>Records Read:</strong> ${ev.records_read.length ? ev.records_read.map((r) => `<code>${esc(r)}</code>`).join(" ") : "<em>none</em>"}
-          · <strong>Citations Attached:</strong> ${ev.citations.length}
-          · <strong>Payload:</strong> <code>${esc(JSON.stringify(ev.payload))}</code>
-        </div>
-        <div class="audit-hash">
-          prev_hash: ${esc(ev.prev_hash)}<br/>
-          entry_hash: <strong>${esc(ev.entry_hash)}</strong>
-        </div>
-      </div>
+function openOnboardModal(buildingId, roomId, roomNumber, rent) {
+  openModal(
+    `Onboard New Tenant — Room ${roomNumber} (${buildingId})`,
     `
-    )
-    .join("");
-}
-
-function initSandboxPresets() {
-  const setPreset = (type, dept, currency, title, amount, vat, payload) => {
-    document.getElementById("sb-type").value = type;
-    document.getElementById("sb-dept").value = dept;
-    document.getElementById("sb-currency").value = currency;
-    document.getElementById("sb-title").value = title;
-    document.getElementById("sb-amount").value = amount;
-    document.getElementById("sb-vat").value = vat;
-    document.getElementById("sb-payload").value = JSON.stringify(payload, null, 2);
-  };
-
-  const loadCleanHr = () =>
-    setPreset(
-      "HR_POLICY_REQUEST",
-      "HR & Operations",
-      "AED",
-      "Omar Al Suwaidi — Ergonomic Monitor & Keyboard Claim (AED 950)",
-      "950.00",
-      "0.00",
-      {
-        employee_id: "EMP-DXB-115",
-        employee_name: "Omar Al Suwaidi",
-        request_category: "ERGONOMIC_EQUIPMENT",
-        tenure_months: 14,
-        claimed_amount_aed: 950.0,
-        receipt_attached: true,
-        manager_endorsed: true,
-      }
-    );
-
-  document.getElementById("preset-clean-hr").addEventListener("click", loadCleanHr);
-  document.getElementById("preset-vat-err").addEventListener("click", () =>
-    setPreset(
-      "VENDOR_INVOICE",
-      "Finance & Procurement",
-      "AED",
-      "Gulf Horizon IT — Invoice INV-GH-9105 (+11.9% Unit Price Overcharge)",
-      "23500.00",
-      "1175.00",
-      {
-        vendor_id: "VND-DXB-102",
-        vendor_invoice_number: "INV-GH-9105",
-        invoice_trn: "100837465100003",
-        po_number: "PO-2026-501",
-        grn_number: "GRN-2026-901",
-        sku: "SKU-IT-401",
-        billed_qty: 5,
-        billed_unit_price_aed: 4700.0,
-        subtotal_aed: 23500.0,
-        vat_aed: 1175.0,
-        total_aed: 24675.0,
-        special_exception: null,
-      }
-    )
+    <form id="onboard-form" class="modal-form">
+      <div class="modal-row">
+        <label>Tenant Full Name <input id="ob-name" value="Khalid Al Qasimi" required /></label>
+        <label>Nationality <input id="ob-nat" value="UAE" required /></label>
+      </div>
+      <div class="modal-row">
+        <label>Email <input id="ob-email" type="email" value="khalid.alqasimi@example.ae" required /></label>
+        <label>Phone <input id="ob-phone" value="+971 50 778 9912" required /></label>
+      </div>
+      <div class="modal-row">
+        <label>Monthly Rent (AED) <input id="ob-rent" type="number" value="${rent}" required /></label>
+        <label>Security Deposit (AED) <input id="ob-dep" type="number" value="${rent}" required /></label>
+      </div>
+      <div class="modal-row">
+        <label>Lease Start <input id="ob-start" type="date" value="2026-12-17" required /></label>
+        <label>Lease End <input id="ob-end" type="date" value="2027-12-16" required /></label>
+      </div>
+      <div class="modal-row">
+        <label>Payment Frequency
+          <select id="ob-freq"><option>Monthly</option><option>Quarterly</option><option>Semi-Annual</option><option>Annual</option></select>
+        </label>
+        <label>Initial Rent Payment Now (AED) <input id="ob-pay" type="number" value="${rent}" required /></label>
+      </div>
+      <button type="submit" class="btn btn-approve">Create Lease, Assign Room &amp; Record Payment</button>
+    </form>
+  `
   );
-  document.getElementById("preset-silent").addEventListener("click", () =>
-    setPreset(
-      "HR_POLICY_REQUEST",
-      "HR & Operations",
-      "AED",
-      "Zayd Al Falasi — Crypto-Denominated Retention Token Stipend (Rule Silent)",
-      "15000.00",
-      "0.00",
-      {
-        employee_id: "EMP-DXB-204",
-        employee_name: "Zayd Al Falasi",
-        request_category: "CRYPTO_TOKEN_BONUS_REQUEST",
-        tenure_months: 24,
-        claimed_amount_aed: 15000.0,
-        receipt_attached: false,
-        manager_endorsed: true,
-      }
-    )
-  );
-
-  loadCleanHr();
-
-  document.getElementById("sandbox-form").addEventListener("submit", async (e) => {
+  document.getElementById("onboard-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
-      const payload = JSON.parse(document.getElementById("sb-payload").value);
-      const res = await api("/api/cases", {
+      const res = await api("/api/tenants/onboard", {
         method: "POST",
         body: JSON.stringify({
-          case_type: document.getElementById("sb-type").value,
-          department: document.getElementById("sb-dept").value,
-          currency: document.getElementById("sb-currency").value.trim(),
-          title: document.getElementById("sb-title").value.trim(),
-          amount_aed: Number(document.getElementById("sb-amount").value),
-          vat_aed: Number(document.getElementById("sb-vat").value),
-          payload,
+          building_id: buildingId,
+          room_id: roomId,
+          full_name: document.getElementById("ob-name").value.trim(),
+          nationality: document.getElementById("ob-nat").value.trim(),
+          email: document.getElementById("ob-email").value.trim(),
+          phone: document.getElementById("ob-phone").value.trim(),
+          monthly_rent_aed: Number(document.getElementById("ob-rent").value),
+          security_deposit_aed: Number(document.getElementById("ob-dep").value),
+          start_date: document.getElementById("ob-start").value,
+          end_date: document.getElementById("ob-end").value,
+          payment_frequency: document.getElementById("ob-freq").value,
+          initial_payment_aed: Number(document.getElementById("ob-pay").value),
         }),
       });
-      state.selectedCaseId = res.case.case_id;
-      state.deptFilter = "ALL";
-      switchTab("workbench");
-      await refreshAll(state.selectedCaseId);
-      showToast(`Created synthetic case ${res.case.case_id}. Click 'Run Cited AI Agent' to evaluate.`);
+      closeModal();
+      toast(`Tenant onboarded (${res.agreement_id})! Room ${roomNumber} is now Occupied and financials updated.`);
+      await Promise.all([refreshDashboard(), loadBuildingsView()]);
     } catch (err) {
-      showToast(`Invalid JSON or case error: ${err.message}`, true);
+      toast(err.message, true);
     }
   });
 }
 
-async function refreshAll(keepCaseId = null) {
-  if (keepCaseId) state.selectedCaseId = keepCaseId;
-  await Promise.all([refreshDashboard(), loadCases()]);
+async function loadTenantsView() {
+  const params = new URLSearchParams({
+    page: String(state.tenantPage),
+    page_size: "25",
+    status: document.getElementById("tnt-status-filter").value,
+  });
+  const bid = document.getElementById("tnt-bld-filter").value;
+  const q = document.getElementById("tnt-search").value.trim();
+  if (bid) params.set("building_id", bid);
+  if (q) params.set("search", q);
+
+  const data = await api(`/api/tenants?${params}`);
+  document.getElementById("tenants-table-wrap").innerHTML = `
+    <table>
+      <thead><tr><th>Agreement</th><th>Tenant</th><th>Building / Room</th><th>Rent / Freq</th><th>Term</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>
+        ${data.agreements
+          .map(
+            (a) => `
+          <tr>
+            <td><code>${esc(a.agreement_id)}</code></td>
+            <td><strong>${esc(a.tenant_name)}</strong><br/><span class="muted">${esc(a.tenant_phone)}</span></td>
+            <td>${esc(a.building_name)} · Room <strong>${esc(a.room_number)}</strong> (${esc(a.room_type)})</td>
+            <td>${aed(a.monthly_rent_aed)} / ${esc(a.payment_frequency)}</td>
+            <td>${esc(a.start_date)} → ${esc(a.end_date)}</td>
+            <td><span class="pill-status ${a.status === "Active" ? "ps-ok" : "ps-warn"}">${esc(a.status)}</span></td>
+            <td>
+              ${
+                a.status === "Active"
+                  ? `<button class="btn btn-secondary btn-sm" onclick="renewLease('${esc(a.agreement_id)}')">Renew +1yr</button>
+                     <button class="btn btn-danger btn-sm" onclick="checkoutLease('${esc(a.agreement_id)}')">Check Out</button>`
+                  : "—"
+              }
+            </td>
+          </tr>
+        `
+          )
+          .join("")}
+      </tbody>
+    </table>
+  `;
+  document.getElementById("tenants-pagination").innerHTML = `
+    <span>Page <strong>${data.page}</strong> of <strong>${data.total_pages}</strong> (${data.total_items} agreements)</span>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-secondary btn-sm" ${data.page <= 1 ? "disabled" : ""} onclick="state.tenantPage--;loadTenantsView()">← Prev</button>
+      <button class="btn btn-secondary btn-sm" ${data.page >= data.total_pages ? "disabled" : ""} onclick="state.tenantPage++;loadTenantsView()">Next →</button>
+    </div>
+  `;
+}
+
+async function renewLease(agId) {
+  await api(`/api/agreements/${encodeURIComponent(agId)}/renew`, {
+    method: "POST",
+    body: JSON.stringify({ new_end_date: "2027-12-31" }),
+  });
+  toast(`Agreement ${agId} renewed through 2027-12-31.`);
+  loadTenantsView();
+}
+
+async function checkoutLease(agId) {
+  const res = await api(`/api/agreements/${encodeURIComponent(agId)}/checkout`, { method: "POST" });
+  toast(`Tenant checked out (${agId}). Room ${res.room_id} is now Available.`);
+  await Promise.all([refreshDashboard(), loadTenantsView()]);
+}
+
+async function loadFinanceView() {
+  const params = new URLSearchParams({
+    page: String(state.invoicePage),
+    page_size: "25",
+    status: document.getElementById("fin-status-filter").value,
+  });
+  const bid = document.getElementById("fin-bld-filter").value;
+  const q = document.getElementById("fin-search").value.trim();
+  if (bid) params.set("building_id", bid);
+  if (q) params.set("search", q);
+
+  const [invData, expData] = await Promise.all([
+    api(`/api/finance/invoices?${params}`),
+    api(`/api/finance/expenses${bid ? `?building_id=${encodeURIComponent(bid)}` : ""}`),
+  ]);
+
+  document.getElementById("invoices-table-wrap").innerHTML = `
+    <table>
+      <thead><tr><th>Invoice</th><th>Building / Room</th><th>Tenant</th><th>Due Date</th><th>Expected</th><th>Paid</th><th>Balance</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>
+        ${invData.invoices
+          .map((i) => {
+            const cls = i.status === "Paid" ? "ps-ok" : i.status === "Overdue" ? "ps-err" : "ps-warn";
+            return `
+              <tr>
+                <td><code>${esc(i.invoice_id)}</code></td>
+                <td>${esc(i.building_name)} · <strong>${esc(i.room_number)}</strong></td>
+                <td>${esc(i.tenant_name)}</td>
+                <td>${esc(i.due_date)}</td>
+                <td>${aed(i.expected_amount_aed)}</td>
+                <td>${aed(i.paid_amount_aed)}</td>
+                <td><strong>${aed(i.balance_aed)}</strong></td>
+                <td><span class="pill-status ${cls}">${esc(i.status)}</span></td>
+                <td>
+                  ${
+                    i.balance_aed > 0
+                      ? `<button class="btn btn-approve btn-sm" onclick="openPayModal('${esc(i.invoice_id)}','${esc(i.tenant_name)}',${i.balance_aed})">Record Payment</button>`
+                      : "Settled"
+                  }
+                </td>
+              </tr>
+            `;
+          })
+          .join("")}
+      </tbody>
+    </table>
+  `;
+  document.getElementById("invoices-pagination").innerHTML = `
+    <span>Page <strong>${invData.page}</strong> of <strong>${invData.total_pages}</strong> (${invData.total_items} invoices)</span>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-secondary btn-sm" ${invData.page <= 1 ? "disabled" : ""} onclick="state.invoicePage--;loadFinanceView()">← Prev</button>
+      <button class="btn btn-secondary btn-sm" ${invData.page >= invData.total_pages ? "disabled" : ""} onclick="state.invoicePage++;loadFinanceView()">Next →</button>
+    </div>
+  `;
+
+  document.getElementById("expenses-table-wrap").innerHTML = `
+    <table>
+      <thead><tr><th>Expense ID</th><th>Building</th><th>Category</th><th>Description</th><th>Date</th><th>Amount</th></tr></thead>
+      <tbody>
+        ${expData.expenses
+          .map(
+            (e) => `<tr>
+              <td><code>${esc(e.expense_id)}</code></td>
+              <td>${esc(e.building_name)}</td>
+              <td>${esc(e.category)}</td>
+              <td>${esc(e.description)}</td>
+              <td>${esc(e.expense_date)}</td>
+              <td><strong>${aed(e.amount_aed)}</strong></td>
+            </tr>`
+          )
+          .join("")}
+      </tbody>
+    </table>
+  `;
+}
+
+function openPayModal(invoiceId, tenantName, balance) {
+  openModal(
+    `Record Rent Payment — ${invoiceId}`,
+    `
+    <form id="pay-form" class="modal-form">
+      <p class="muted">Tenant: <strong>${esc(tenantName)}</strong> · Remaining Balance: <strong>${aed(balance)}</strong></p>
+      <label>Payment Amount (AED) <input id="pay-amt" type="number" step="0.01" value="${balance}" max="${balance}" required /></label>
+      <label>Payment Method
+        <select id="pay-method"><option>Bank Transfer</option><option>PDC Cheque</option><option>Card / POS</option><option>Cash</option></select>
+      </label>
+      <label>Reference Number <input id="pay-ref" placeholder="Auto-generated if blank" /></label>
+      <button type="submit" class="btn btn-approve">Confirm Payment &amp; Update Balance</button>
+    </form>
+  `
+  );
+  document.getElementById("pay-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api(`/api/finance/invoices/${encodeURIComponent(invoiceId)}/payments`, {
+        method: "POST",
+        body: JSON.stringify({
+          amount_aed: Number(document.getElementById("pay-amt").value),
+          payment_method: document.getElementById("pay-method").value,
+          reference_no: document.getElementById("pay-ref").value.trim(),
+        }),
+      });
+      closeModal();
+      toast(`Payment ${res.payment_id} (${aed(res.amount_paid_aed)}) recorded! Invoice is now ${res.invoice_status}.`);
+      await Promise.all([refreshDashboard(), loadFinanceView()]);
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+}
+
+function openMaintModal(buildingId = "", roomId = "", roomNumber = "") {
+  const bOpts = state.buildings
+    .map((b) => `<option value="${esc(b.building_id)}" ${b.building_id === buildingId ? "selected" : ""}>${esc(b.building_id)} — ${esc(b.name)}</option>`)
+    .join("");
+  const defaultRoomId = roomId || (state.buildings[0] ? `${state.buildings[0].building_id}-R0102` : "BLD-01-R0102");
+  openModal(
+    `Create Maintenance Request ${roomNumber ? `(Room ${roomNumber})` : ""}`,
+    `
+    <form id="maint-form" class="modal-form">
+      <div class="modal-row">
+        <label>Building <select id="mt-bld">${bOpts}</select></label>
+        <label>Room ID <input id="mt-room" value="${esc(defaultRoomId)}" required /></label>
+      </div>
+      <label>Issue Title <input id="mt-title" value="Chiller AC compressor fan replacement" required /></label>
+      <label>Description <input id="mt-desc" value="Cooling fault reported during routine room inspection." required /></label>
+      <div class="modal-row">
+        <label>Assigned Team <input id="mt-team" value="CoolTech Facilities UAE" required /></label>
+        <label>Priority <select id="mt-prio"><option>Urgent</option><option selected>High</option><option>Medium</option><option>Low</option></select></label>
+      </div>
+      <div class="modal-row">
+        <label>Estimated Cost (AED) <input id="mt-est" type="number" value="1450" required /></label>
+        <label style="flex-direction:row;align-items:center;gap:8px;margin-top:20px;">
+          <input type="checkbox" id="mt-unavail" checked style="width:auto;" /> Mark Room 'Under maintenance'
+        </label>
+      </div>
+      <button type="submit" class="btn btn-primary">Create Maintenance Ticket</button>
+    </form>
+  `
+  );
+  document.getElementById("maint-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api("/api/maintenance", {
+        method: "POST",
+        body: JSON.stringify({
+          building_id: document.getElementById("mt-bld").value,
+          room_id: document.getElementById("mt-room").value.trim(),
+          title: document.getElementById("mt-title").value.trim(),
+          description: document.getElementById("mt-desc").value.trim(),
+          assigned_to: document.getElementById("mt-team").value.trim(),
+          priority: document.getElementById("mt-prio").value,
+          estimated_cost_aed: Number(document.getElementById("mt-est").value),
+          mark_room_unavailable: document.getElementById("mt-unavail").checked,
+        }),
+      });
+      closeModal();
+      toast(`Ticket ${res.ticket_id} created. Room status is now '${res.room_status}'.`);
+      await Promise.all([refreshDashboard(), loadMaintenanceView()]);
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+}
+
+async function loadMaintenanceView() {
+  const params = new URLSearchParams();
+  const bid = document.getElementById("mnt-bld-filter").value;
+  const st = document.getElementById("mnt-status-filter").value;
+  if (bid) params.set("building_id", bid);
+  if (st && st !== "ALL") params.set("status", st);
+
+  const data = await api(`/api/maintenance?${params}`);
+  document.getElementById("maint-table-wrap").innerHTML = `
+    <table>
+      <thead><tr><th>Ticket</th><th>Building / Room</th><th>Issue</th><th>Assigned Team</th><th>Priority</th><th>Est / Actual Cost</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>
+        ${data.tickets
+          .map((t) => {
+            const pCls = t.priority === "Urgent" || t.priority === "High" ? "ps-err" : "ps-warn";
+            const sCls = t.status === "Completed" ? "ps-ok" : "ps-info";
+            return `
+              <tr>
+                <td><code>${esc(t.ticket_id)}</code></td>
+                <td>${esc(t.building_name)} · <strong>${esc(t.room_number)}</strong><br/><span class="muted">Room: ${esc(t.room_status)}</span></td>
+                <td><strong>${esc(t.title)}</strong></td>
+                <td>${esc(t.assigned_to)}</td>
+                <td><span class="pill-status ${pCls}">${esc(t.priority)}</span></td>
+                <td>Est: ${aed(t.estimated_cost_aed)}<br/>Act: ${t.actual_cost_aed !== null ? `<strong>${aed(t.actual_cost_aed)}</strong>` : "—"}</td>
+                <td><span class="pill-status ${sCls}">${esc(t.status)}</span></td>
+                <td>
+                  ${
+                    t.status !== "Completed"
+                      ? `<button class="btn btn-approve btn-sm" onclick="openCompleteMaintModal('${esc(t.ticket_id)}','${esc(t.title)}',${t.estimated_cost_aed})">Complete &amp; Book Cost</button>`
+                      : "Closed"
+                  }
+                </td>
+              </tr>
+            `;
+          })
+          .join("")}
+      </tbody>
+    </table>
+  `;
+}
+
+function openCompleteMaintModal(ticketId, title, estCost) {
+  openModal(
+    `Complete Maintenance Ticket — ${ticketId}`,
+    `
+    <form id="comp-maint-form" class="modal-form">
+      <p class="muted">${esc(title)} — Completing records the actual cost into building operating expenses and restores room availability.</p>
+      <label>Actual Cost (AED) <input id="cm-cost" type="number" step="0.01" value="${estCost}" required /></label>
+      <button type="submit" class="btn btn-approve">Mark Completed, Book Expense &amp; Restore Room</button>
+    </form>
+  `
+  );
+  document.getElementById("comp-maint-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api(`/api/maintenance/${encodeURIComponent(ticketId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          status: "Completed",
+          actual_cost_aed: Number(document.getElementById("cm-cost").value),
+        }),
+      });
+      closeModal();
+      toast(`Ticket ${ticketId} completed! Booked expense ${res.expense_id || ""} and restored room to '${res.restored_room_status}'.`);
+      await Promise.all([refreshDashboard(), loadMaintenanceView()]);
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+}
+
+async function loadAlertsView() {
+  const a = await api("/api/reports/alerts");
+  document.getElementById("alerts-grid").innerHTML = `
+    <div class="panel-card">
+      <h3>1. Overdue &amp; Partial Rent Payments (${a.overdue_payments.length} shown)</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Building / Room</th><th>Tenant</th><th>Balance</th><th>Action</th></tr></thead>
+        <tbody>${a.overdue_payments.slice(0, 10).map((i) => `<tr><td>${esc(i.building_name)} · ${esc(i.room_number)}</td><td>${esc(i.tenant_name)}</td><td style="color:#dc2626;font-weight:700;">${aed(i.balance_aed)}</td><td><button class="btn btn-approve btn-sm" onclick="openPayModal('${esc(i.invoice_id)}','${esc(i.tenant_name)}',${i.balance_aed})">Pay</button></td></tr>`).join("")}</tbody>
+      </table></div>
+    </div>
+    <div class="panel-card">
+      <h3>2. Agreements Expiring Next 30 Days (${a.expiring_agreements.length})</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Building / Room</th><th>Tenant</th><th>End Date</th><th>Rent</th></tr></thead>
+        <tbody>${a.expiring_agreements.slice(0, 10).map((x) => `<tr><td>${esc(x.building_name)} · ${esc(x.room_number)}</td><td>${esc(x.tenant_name)}</td><td><strong>${esc(x.end_date)}</strong></td><td>${aed(x.monthly_rent_aed)}</td></tr>`).join("")}</tbody>
+      </table></div>
+    </div>
+    <div class="panel-card">
+      <h3>3. Underperforming Buildings (&lt;75% Occ. or High Overdue)</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Building</th><th>Manager</th><th>Occupancy</th><th>Overdue</th></tr></thead>
+        <tbody>${a.underperforming_buildings.map((b) => `<tr class="clickable" onclick="drillIntoBuilding('${esc(b.building_id)}')"><td><strong>${esc(b.name)}</strong></td><td>${esc(b.manager_name)}</td><td style="color:#dc2626;font-weight:700;">${b.occupancy_pct}%</td><td>${aed(b.overdue_amount_aed)}</td></tr>`).join("") || "<tr><td colspan='4'>All permitted buildings performing above threshold.</td></tr>"}</tbody>
+      </table></div>
+    </div>
+    <div class="panel-card">
+      <h3>4. Unresolved Maintenance Requests (${a.unresolved_maintenance.length})</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Ticket</th><th>Building / Room</th><th>Priority</th><th>Status</th></tr></thead>
+        <tbody>${a.unresolved_maintenance.slice(0, 10).map((m) => `<tr><td><code>${esc(m.ticket_id)}</code></td><td>${esc(m.building_name)} · ${esc(m.room_number)}</td><td><span class="pill-status ps-err">${esc(m.priority)}</span></td><td>${esc(m.status)}</td></tr>`).join("")}</tbody>
+      </table></div>
+    </div>
+    <div class="panel-card">
+      <h3>5. Vacant Rooms Summary by Building</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Building</th><th>Manager</th><th>Vacant Rooms</th><th>Occupancy</th></tr></thead>
+        <tbody>${a.vacant_rooms_by_building.map((v) => `<tr><td>${esc(v.building_name)}</td><td>${esc(v.manager_name)}</td><td><strong>${v.vacant_rooms}</strong> / ${v.total_rooms}</td><td>${v.occupancy_pct}%</td></tr>`).join("")}</tbody>
+      </table></div>
+    </div>
+    <div class="panel-card">
+      <h3>6. Significant Operational Expenses (&ge; AED 25,000)</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Building</th><th>Category</th><th>Date</th><th>Amount</th></tr></thead>
+        <tbody>${a.significant_expenses.slice(0, 10).map((e) => `<tr><td>${esc(e.building_name)}</td><td>${esc(e.category)}</td><td>${esc(e.expense_date)}</td><td><strong>${aed(e.amount_aed)}</strong></td></tr>`).join("")}</tbody>
+      </table></div>
+    </div>
+  `;
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  document.getElementById("login-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    doLogin(document.getElementById("login-email").value.trim(), document.getElementById("login-password").value);
+  });
+  document.getElementById("btn-logout").addEventListener("click", logout);
+  document.getElementById("modal-close").addEventListener("click", closeModal);
+
+  document.querySelectorAll(".nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
 
-  document.querySelectorAll("#dept-filters .chip").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      state.deptFilter = chip.dataset.dept;
-      renderCasesSidebar();
+  document.getElementById("btn-rm-search").addEventListener("click", () => { state.roomPage = 1; loadRoomExplorer(); });
+  document.getElementById("btn-tnt-filter").addEventListener("click", () => { state.tenantPage = 1; loadTenantsView(); });
+  document.getElementById("btn-fin-filter").addEventListener("click", () => { state.invoicePage = 1; loadFinanceView(); });
+  document.getElementById("btn-mnt-filter").addEventListener("click", loadMaintenanceView);
+  document.getElementById("btn-open-maint").addEventListener("click", () => openMaintModal());
+
+  document.getElementById("btn-open-expense").addEventListener("click", () => {
+    const bOpts = state.buildings.map((b) => `<option value="${esc(b.building_id)}">${esc(b.building_id)} — ${esc(b.name)}</option>`).join("");
+    openModal("Record Building Operating Expense", `
+      <form id="exp-form" class="modal-form">
+        <label>Building <select id="ex-bld">${bOpts}</select></label>
+        <label>Category <input id="ex-cat" value="Utilities (DEWA & Chiller)" required /></label>
+        <label>Description <input id="ex-desc" value="Additional water pump maintenance & electrical inspection" required /></label>
+        <div class="modal-row">
+          <label>Amount (AED) <input id="ex-amt" type="number" step="0.01" value="4500" required /></label>
+          <label>Date <input id="ex-date" type="date" value="2026-12-17" required /></label>
+        </div>
+        <button type="submit" class="btn btn-primary">Record Expense</button>
+      </form>
+    `);
+    document.getElementById("exp-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await api("/api/finance/expenses", {
+        method: "POST",
+        body: JSON.stringify({
+          building_id: document.getElementById("ex-bld").value,
+          category: document.getElementById("ex-cat").value.trim(),
+          description: document.getElementById("ex-desc").value.trim(),
+          amount_aed: Number(document.getElementById("ex-amt").value),
+          expense_date: document.getElementById("ex-date").value,
+        }),
+      });
+      closeModal();
+      toast("Building operating expense recorded.");
+      await Promise.all([refreshDashboard(), loadFinanceView()]);
     });
   });
 
-  document.getElementById("btn-eval-all").addEventListener("click", async () => {
-    const btn = document.getElementById("btn-eval-all");
+  document.getElementById("btn-reset-portfolio").addEventListener("click", async () => {
+    await api("/api/demo/reset", { method: "POST" });
+    toast("Reset complete: restored 9 buildings & 5,850 synthetic rooms.");
+    await refreshDashboard();
+  });
+
+  document.querySelectorAll(".prompt-chips .chip").forEach((c) => {
+    c.addEventListener("click", () => {
+      document.getElementById("ai-question").value = c.dataset.q;
+      document.getElementById("ai-form").dispatchEvent(new Event("submit"));
+    });
+  });
+
+  document.getElementById("ai-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const q = document.getElementById("ai-question").value.trim();
+    const box = document.getElementById("ai-response-box");
+    const btn = document.getElementById("btn-ai-ask");
     btn.disabled = true;
-    btn.textContent = "Evaluating...";
+    btn.textContent = "Analyzing live DB...";
     try {
-      const res = await api("/api/cases/evaluate-all", {
-        method: "POST",
-        body: JSON.stringify({ actor: "Amina Al Zaabi", actor_role: "ERP Operations Analyst" }),
-      });
-      showToast(`Evaluated ${res.evaluated_count} open case(s) with 100% verified source citations.`);
-      await refreshAll(state.selectedCaseId);
-    } catch (e) {
-      showToast(`Batch evaluation failed: ${e.message}`, true);
+      const res = await api("/api/ai/ask", { method: "POST", body: JSON.stringify({ question: q }) });
+      box.innerHTML = `<div style="font-size:0.75rem;font-weight:750;color:#0f766e;margin-bottom:6px;">${esc(res.mode_label)} · Grounded on ${res.scope_buildings} permitted building(s)</div>${esc(res.answer)}`;
+      box.classList.remove("hidden");
+    } catch (err) {
+      toast(err.message, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Evaluate All Open Cases";
+      btn.textContent = "Ask Assistant";
     }
   });
 
-  document.getElementById("btn-verify-audit").addEventListener("click", async () => {
-    const res = await api("/api/audit/verify");
-    if (res.valid) {
-      showToast(`SHA-256 Audit Chain Verified: ${res.events_checked} immutable events intact (head ${res.head_hash.slice(0, 14)}...).`);
-    } else {
-      showToast(`Audit Chain Integrity Failure at seq ${res.broken_at_seq}: ${res.reason}`, true);
+  await loadDemoAccounts();
+  if (state.token) {
+    try {
+      await bootAuthenticatedApp();
+    } catch {
+      logout();
     }
-  });
-
-  document.getElementById("btn-reset-demo").addEventListener("click", async () => {
-    await api("/api/demo/reset", { method: "POST" });
-    state.selectedCaseId = "CASE-2026-001";
-    await refreshAll("CASE-2026-001");
-    showToast("Demo database reset to clean 8-case synthetic UAE seed.");
-  });
-
-  initSandboxPresets();
-  await loadPolicies();
-  await refreshAll();
+  }
 });

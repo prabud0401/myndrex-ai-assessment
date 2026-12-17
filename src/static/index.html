@@ -3,207 +3,279 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MYNDREX OpsPilot — Governed AI & UAE ERP Control Plane</title>
+  <title>Waha Residences — Property Management ERP</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-brand">
-      <div class="brand-mark">M</div>
-      <div>
-        <div class="brand-title-row">
-          <h1>MYNDREX OpsPilot</h1>
-          <span class="badge-env" id="region-pill">UAE SYNTHETIC ERP</span>
-          <span id="mode-pill" class="badge-mode">Offline Deterministic Fallback</span>
-          <span id="db-pill" class="badge-mode">SQLite Local</span>
+  <!-- LOGIN SCREEN -->
+  <div id="login-view" class="login-shell">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-mark">W</div>
+        <div>
+          <h1>Waha Residences ERP</h1>
+          <p class="muted">Enterprise Property Management · 9 Residential Buildings · 5,850 Synthetic Rooms · Dubai, UAE</p>
         </div>
-        <p class="brand-sub">The agents work. Your people lead. — Every line cited · Stops where rule is silent · Human approves every write</p>
+      </div>
+
+      <form id="login-form" class="login-form">
+        <label>Email Address
+          <input type="email" id="login-email" placeholder="owner@waharesidences.ae" required />
+        </label>
+        <label>Password
+          <input type="password" id="login-password" placeholder="Enter password" required />
+        </label>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Sign In to Waha ERP</button>
+        <div id="login-error" class="form-error hidden"></div>
+      </form>
+
+      <div class="demo-creds-box">
+        <div class="demo-creds-title">Demo Accounts (1-Click Fill &amp; Sign In — Backend RBAC Enforced)</div>
+        <div id="demo-accounts-grid" class="demo-accounts-grid"></div>
       </div>
     </div>
-    <div class="topbar-actions">
-      <button id="btn-eval-all" class="btn btn-primary" title="Run Governed AI Agent across all OPEN cases">
-        Evaluate All Open Cases
-      </button>
-      <button id="btn-verify-audit" class="btn btn-outline-light" title="Cryptographically verify every SHA-256 link in audit_events">
-        Verify SHA-256 Audit Chain
-      </button>
-      <button id="btn-reset-demo" class="btn btn-ghost-light" title="Reset database to clean 8-case synthetic seed">
-        Reset Demo
-      </button>
-    </div>
-  </header>
+  </div>
 
-  <div id="toast-banner" class="toast hidden"></div>
+  <!-- MAIN APPLICATION SHELL -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-mark">W</div>
+        <div>
+          <div class="brand-title-row">
+            <h1>Waha Residences ERP</h1>
+            <span id="role-badge" class="badge badge-role">Owner</span>
+            <span id="ai-mode-badge" class="badge badge-offline">Offline Deterministic Fallback</span>
+            <span id="db-mode-badge" class="badge badge-neutral">SQLite Local</span>
+          </div>
+          <p class="brand-sub" id="user-greeting">Signed in</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-reset-portfolio" class="btn btn-ghost-light hidden" title="Owner only: reset 5,850-room demo dataset">Reset Demo Data</button>
+        <button id="btn-logout" class="btn btn-outline-light">Switch Role / Sign Out</button>
+      </div>
+    </header>
 
-  <main class="container">
-    <!-- Myndrex 4 Engagement Numbers -->
-    <section class="metrics-grid" aria-label="Myndrex Four Business Impact Metrics">
-      <article class="metric-card">
-        <div class="metric-label">1. Time Per Case</div>
-        <div class="metric-value" id="m-time-value">—</div>
-        <div class="metric-sub" id="m-time-sub">Agent check + 45s human review vs manual SOP cross-check</div>
-      </article>
-      <article class="metric-card metric-card-alert">
-        <div class="metric-label">2. Errors Caught</div>
-        <div class="metric-value" id="m-errors-value">0</div>
-        <div class="metric-sub">UAE VAT, TRN, PO price variance &amp; duplicate invoices blocked</div>
-      </article>
-      <article class="metric-card metric-card-ok">
-        <div class="metric-label">3. Items Cleared</div>
-        <div class="metric-value" id="m-cleared-value">0 / 8</div>
-        <div class="metric-sub" id="m-cleared-sub">Approved &amp; posted, held on discrepancy, or safely escalated</div>
-      </article>
-      <article class="metric-card metric-card-accent">
-        <div class="metric-label">4. Hours Returned</div>
-        <div class="metric-value" id="m-hours-value">0.00 hrs</div>
-        <div class="metric-sub" id="m-hours-sub">Measured on synthetic batch (transparent baseline formula)</div>
-      </article>
-    </section>
+    <div id="toast" class="toast hidden"></div>
 
-    <!-- Workspace Navigation Tabs -->
-    <nav class="tabs-bar" role="tablist">
-      <button class="tab-btn active" data-tab="workbench">Operations Workbench &amp; Cited Agent</button>
-      <button class="tab-btn" data-tab="erp">ERP Ledger &amp; Master Tables <span id="tab-ledger-count" class="tab-pill">0</span></button>
-      <button class="tab-btn" data-tab="policies">Company Policy Vault (SOPs)</button>
-      <button class="tab-btn" data-tab="audit">SHA-256 Audit Ledger <span id="tab-audit-count" class="tab-pill">1</span></button>
-      <button class="tab-btn" data-tab="sandbox">+ Live Q&amp;A Case Builder</button>
-    </nav>
+    <div class="main-layout">
+      <aside class="nav-rail">
+        <button class="nav-item active" data-view="dashboard">Executive Dashboard</button>
+        <button class="nav-item" data-view="buildings">Buildings &amp; Room Explorer</button>
+        <button class="nav-item" data-view="tenants">Tenants &amp; Agreements</button>
+        <button class="nav-item" data-view="finance">Financials &amp; Collections</button>
+        <button class="nav-item" data-view="maintenance">Maintenance Operations</button>
+        <button class="nav-item" data-view="alerts">Reports &amp; Alerts</button>
+        <button class="nav-item nav-ai" data-view="ai">AI Business Assistant</button>
+      </aside>
 
-    <!-- TAB 1: WORKBENCH -->
-    <section id="tab-workbench" class="tab-panel active">
-      <div class="workbench-grid">
-        <aside class="cases-sidebar">
-          <div class="sidebar-header">
-            <h2>Operational Queue</h2>
-            <div class="dept-filters" id="dept-filters">
-              <button class="chip active" data-dept="ALL">All (8)</button>
-              <button class="chip" data-dept="Finance & Procurement">Finance &amp; AP</button>
-              <button class="chip" data-dept="HR & Operations">HR</button>
-              <button class="chip" data-dept="Supply Chain">Supply Chain</button>
+      <main class="workspace">
+        <!-- VIEW 1: EXECUTIVE DASHBOARD -->
+        <section id="view-dashboard" class="view-panel active">
+          <div class="page-head">
+            <div>
+              <h2 id="dash-heading">Portfolio Executive Dashboard</h2>
+              <p class="muted">All KPIs dynamically computed from live relational database records across your permitted buildings.</p>
             </div>
           </div>
-          <div id="cases-list" class="cases-list"></div>
-        </aside>
 
-        <section class="case-detail-pane" id="case-detail-pane">
-          <div class="empty-state">Select an operational case from the queue to inspect ERP context, run the Cited AI Agent, and approve or escalate.</div>
+          <div id="kpi-grid" class="kpi-grid"></div>
+
+          <div class="panel-card">
+            <div class="section-head">
+              <h3>Operational Alerts Snapshot</h3>
+              <button class="btn btn-secondary btn-sm" onclick="switchView('alerts')">Open Full Alerts Center →</button>
+            </div>
+            <div id="dash-alerts-strip" class="alerts-strip"></div>
+          </div>
+
+          <div class="panel-card">
+            <div class="section-head">
+              <div>
+                <h3>Building Performance Comparison</h3>
+                <p class="muted">Click any building row to drill straight into its 620–680 room explorer &amp; financial records.</p>
+              </div>
+            </div>
+            <div id="dash-buildings-table" class="table-wrap"></div>
+          </div>
         </section>
-      </div>
-    </section>
 
-    <!-- TAB 2: ERP TABLES & GENERAL LEDGER -->
-    <section id="tab-erp" class="tab-panel hidden">
-      <div class="panel-card">
-        <div class="section-head">
-          <div>
-            <h2>Committed General Ledger Postings (<code>ledger_entries</code>)</h2>
-            <p class="muted">Zero rows are written by the AI agent directly. Entries appear here ONLY after human sign-off.</p>
+        <!-- VIEW 2: BUILDINGS & ROOM EXPLORER -->
+        <section id="view-buildings" class="view-panel hidden">
+          <div class="page-head">
+            <div>
+              <h2>Buildings &amp; Fast 5,850-Room Explorer</h2>
+              <p class="muted">Select a building to inspect its 620–680 rooms by floor, status, or search with server-side pagination.</p>
+            </div>
           </div>
-        </div>
-        <div id="erp-ledger-table" class="table-wrap"></div>
-      </div>
 
-      <div class="two-col-grid">
-        <div class="panel-card">
-          <h3>Purchase Orders (<code>purchase_orders</code>)</h3>
-          <div id="erp-po-table" class="table-wrap"></div>
-        </div>
-        <div class="panel-card">
-          <h3>Goods Receipt Notes (<code>goods_receipts</code>)</h3>
-          <div id="erp-grn-table" class="table-wrap"></div>
-        </div>
-      </div>
+          <div id="buildings-cards-grid" class="buildings-grid"></div>
 
-      <div class="two-col-grid">
-        <div class="panel-card">
-          <h3>UAE Vendor Master &amp; 15-Digit TRNs (<code>vendors</code>)</h3>
-          <div id="erp-vendors-table" class="table-wrap"></div>
-        </div>
-        <div class="panel-card">
-          <h3>Warehouse Stock &amp; Reorder Points (<code>inventory_items</code>)</h3>
-          <div id="erp-items-table" class="table-wrap"></div>
-        </div>
-      </div>
-    </section>
+          <div id="room-explorer-card" class="panel-card hidden">
+            <div class="section-head">
+              <div>
+                <h3 id="explorer-title">Room Explorer</h3>
+                <p class="muted" id="explorer-sub"></p>
+              </div>
+              <div class="filter-bar">
+                <select id="rm-status-filter">
+                  <option value="">All Statuses</option>
+                  <option value="Available">Available</option>
+                  <option value="Occupied">Occupied</option>
+                  <option value="Reserved">Reserved</option>
+                  <option value="Under maintenance">Under maintenance</option>
+                </select>
+                <select id="rm-type-filter">
+                  <option value="">All Types</option>
+                  <option value="Studio">Studio</option>
+                  <option value="1BR">1BR</option>
+                  <option value="2BR">2BR</option>
+                </select>
+                <input type="text" id="rm-search" placeholder="Search room # or tenant..." />
+                <button class="btn btn-primary btn-sm" id="btn-rm-search">Filter</button>
+              </div>
+            </div>
 
-    <!-- TAB 3: POLICY VAULT -->
-    <section id="tab-policies" class="tab-panel hidden">
-      <div class="policy-layout">
-        <aside class="policy-list-pane" id="policy-doc-list"></aside>
-        <section class="policy-viewer-pane panel-card" id="policy-doc-viewer"></section>
-      </div>
-    </section>
-
-    <!-- TAB 4: SHA-256 AUDIT LEDGER -->
-    <section id="tab-audit" class="tab-panel hidden">
-      <div class="panel-card">
-        <div class="section-head">
-          <div>
-            <h2>Immutable Append-Only Audit Ledger (<code>audit_events</code>)</h2>
-            <p class="muted">Protected by SQLite <code>BEFORE UPDATE</code> &amp; <code>BEFORE DELETE</code> immutability triggers and a genesis-linked SHA-256 hash chain.</p>
+            <div id="floor-chips" class="floor-chips"></div>
+            <div id="rooms-table-wrap" class="table-wrap"></div>
+            <div id="rooms-pagination" class="pagination-bar"></div>
           </div>
-          <div id="audit-chain-badge" class="chain-status-ok">SHA-256 Chain Verified</div>
-        </div>
-        <div id="audit-events-list" class="audit-list"></div>
-      </div>
-    </section>
+        </section>
 
-    <!-- TAB 5: LIVE Q&A CASE SANDBOX -->
-    <section id="tab-sandbox" class="tab-panel hidden">
-      <div class="panel-card">
-        <div class="section-head">
-          <div>
-            <h2>Live Q&amp;A Custom Case Builder (Synthetic Data Only)</h2>
-            <p class="muted">Create a brand-new ERP scenario live during the presentation to test citations, error detection, or rule-silence escalation.</p>
-          </div>
-          <div class="preset-btns">
-            <button class="btn btn-secondary btn-sm" id="preset-clean-hr">Load Clean Ergonomic Claim (AED 950)</button>
-            <button class="btn btn-secondary btn-sm" id="preset-vat-err">Load Over-Tolerance Invoice (+12% Price)</button>
-            <button class="btn btn-secondary btn-sm" id="preset-silent">Load Crypto Bonus Request (Rule Silent)</button>
-          </div>
-        </div>
-
-        <form id="sandbox-form" class="sandbox-form">
-          <div class="form-row">
-            <label>Case Type
-              <select id="sb-type">
-                <option value="VENDOR_INVOICE">VENDOR_INVOICE</option>
-                <option value="HR_POLICY_REQUEST">HR_POLICY_REQUEST</option>
-                <option value="INVENTORY_REORDER">INVENTORY_REORDER</option>
+        <!-- VIEW 3: TENANTS & AGREEMENTS -->
+        <section id="view-tenants" class="view-panel hidden">
+          <div class="page-head">
+            <div>
+              <h2>Tenants &amp; Rental Agreements</h2>
+              <p class="muted">Full lease lifecycle with database-enforced double-booking protection (unique active lease per room).</p>
+            </div>
+            <div class="filter-bar">
+              <select id="tnt-bld-filter"><option value="">All Permitted Buildings</option></select>
+              <select id="tnt-status-filter">
+                <option value="Active">Active Leases</option>
+                <option value="Ended">Ended Leases</option>
+                <option value="ALL">All Statuses</option>
               </select>
-            </label>
-            <label>Department
-              <select id="sb-dept">
-                <option value="Finance & Procurement">Finance &amp; Procurement</option>
-                <option value="HR & Operations">HR &amp; Operations</option>
-                <option value="Supply Chain">Supply Chain</option>
+              <input type="text" id="tnt-search" placeholder="Search tenant, email, room..." />
+              <button class="btn btn-primary btn-sm" id="btn-tnt-filter">Search</button>
+            </div>
+          </div>
+          <div class="panel-card">
+            <div id="tenants-table-wrap" class="table-wrap"></div>
+            <div id="tenants-pagination" class="pagination-bar"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: FINANCIALS & COLLECTIONS -->
+        <section id="view-finance" class="view-panel hidden">
+          <div class="page-head">
+            <div>
+              <h2>Financials, Rent Collections &amp; Operating Expenses</h2>
+              <p class="muted">Record rent payments to update outstanding balances and executive profit metrics in real time.</p>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="section-head">
+              <h3>Rent Invoices &amp; Outstanding Balances</h3>
+              <div class="filter-bar">
+                <select id="fin-bld-filter"><option value="">All Permitted Buildings</option></select>
+                <select id="fin-status-filter">
+                  <option value="OUTSTANDING">Overdue + Partial + Pending</option>
+                  <option value="Overdue">Overdue Only</option>
+                  <option value="Partial">Partial Only</option>
+                  <option value="Paid">Paid</option>
+                  <option value="ALL">All Invoices</option>
+                </select>
+                <input type="text" id="fin-search" placeholder="Search tenant or room..." />
+                <button class="btn btn-primary btn-sm" id="btn-fin-filter">Filter</button>
+              </div>
+            </div>
+            <div id="invoices-table-wrap" class="table-wrap"></div>
+            <div id="invoices-pagination" class="pagination-bar"></div>
+          </div>
+
+          <div class="panel-card">
+            <div class="section-head">
+              <h3>Building Operating Expenses</h3>
+              <button class="btn btn-secondary btn-sm" id="btn-open-expense">+ Record Building Expense</button>
+            </div>
+            <div id="expenses-table-wrap" class="table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 5: MAINTENANCE OPERATIONS -->
+        <section id="view-maintenance" class="view-panel hidden">
+          <div class="page-head">
+            <div>
+              <h2>Maintenance Operations</h2>
+              <p class="muted">Marking a room unavailable sets status to Under maintenance; completing logs actual cost to building expenses and restores availability.</p>
+            </div>
+            <div class="filter-bar">
+              <select id="mnt-bld-filter"><option value="">All Permitted Buildings</option></select>
+              <select id="mnt-status-filter">
+                <option value="ALL">All Statuses</option>
+                <option value="Open">Open</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Completed">Completed</option>
               </select>
-            </label>
-            <label>Currency
-              <input type="text" id="sb-currency" value="AED" maxlength="3" required />
-            </label>
+              <button class="btn btn-primary btn-sm" id="btn-mnt-filter">Filter</button>
+              <button class="btn btn-approve btn-sm" id="btn-open-maint">+ New Maintenance Ticket</button>
+            </div>
           </div>
-          <div class="form-row">
-            <label class="flex-2">Case Title
-              <input type="text" id="sb-title" value="Omar Al Suwaidi — Ergonomic Monitor & Keyboard Claim (AED 950)" required />
-            </label>
-            <label>Net Amount
-              <input type="number" step="0.01" id="sb-amount" value="950.00" required />
-            </label>
-            <label>VAT Amount
-              <input type="number" step="0.01" id="sb-vat" value="0.00" required />
-            </label>
+          <div class="panel-card">
+            <div id="maint-table-wrap" class="table-wrap"></div>
           </div>
-          <label>Structured ERP Payload (JSON)
-            <textarea id="sb-payload" rows="8"></textarea>
-          </label>
-          <div>
-            <button type="submit" class="btn btn-primary">Submit Synthetic Case &amp; Open in Workbench</button>
+        </section>
+
+        <!-- VIEW 6: REPORTS & ALERTS -->
+        <section id="view-alerts" class="view-panel hidden">
+          <div class="page-head">
+            <div>
+              <h2>Operational Reports &amp; Actionable Alerts</h2>
+              <p class="muted">Overdue rent, agreements expiring in 30 days, vacant rooms, unresolved maintenance, underperforming buildings, and high expenses.</p>
+            </div>
           </div>
-        </form>
+          <div id="alerts-grid" class="alerts-grid"></div>
+        </section>
+
+        <!-- VIEW 7: AI BUSINESS ASSISTANT -->
+        <section id="view-ai" class="view-panel hidden">
+          <div class="page-head">
+            <div>
+              <h2>Executive AI Business Assistant (RBAC-Scoped)</h2>
+              <p class="muted">Powered by Azure AI Foundry (<code>gpt-4.1-mini</code> in UAE North) with automatic Offline Deterministic Fallback — strictly grounded in live DB figures for your permitted buildings.</p>
+            </div>
+          </div>
+          <div class="panel-card">
+            <div class="prompt-chips">
+              <button class="chip" data-q="Which buildings are underperforming on occupancy and overdue rent?">Underperforming Buildings</button>
+              <button class="chip" data-q="Where are the highest overdue rental balances right now?">Highest Overdue Rent</button>
+              <button class="chip" data-q="Summarize monthly revenue, operating expenses, and estimated operating profit.">Revenue vs Expenses</button>
+              <button class="chip" data-q="How many unresolved maintenance tickets and rooms under maintenance do we have?">Maintenance Hotspots</button>
+            </div>
+            <form id="ai-form" class="ai-form">
+              <input type="text" id="ai-question" placeholder="Ask a portfolio, financial, occupancy, or maintenance question..." required />
+              <button type="submit" class="btn btn-primary" id="btn-ai-ask">Ask Assistant</button>
+            </form>
+            <div id="ai-response-box" class="ai-response hidden"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL CONTAINER -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="modal-title">Action</h3>
+        <button class="btn btn-secondary btn-sm" id="modal-close">✕</button>
       </div>
-    </section>
-  </main>
+      <div id="modal-body"></div>
+    </div>
+  </div>
 
   <script src="/static/app.js"></script>
 </body>

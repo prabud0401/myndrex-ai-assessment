@@ -1,0 +1,31 @@
+# secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+
+# ID / personal documents
+*passport*
+*emirates*id*
+*visa*
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# node
+node_modules/
+dist/
+build/
+.next/
+
+# os / editor
+.DS_Store
+.idea/
+.vscode/
+*.log

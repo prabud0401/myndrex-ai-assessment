@@ -24,6 +24,7 @@ REPOS & SETUP ON MY MAC (CHECK THIS FIRST)
 MCPS & TOOLS TO USE (WHENEVER AVAILABLE)
 - Terminal / Git / GitHub CLI (`gh`): commit and push every milestone cleanly.
 - Notion MCP: keep my live Notion "Job Applications Tracker" (https://app.notion.com/p/422460e45a4881b8a880c0d5b897085f) and specifically the Myndrex AI row (https://app.notion.com/p/436460e45a4881dc84b9c9764e119e3c) updated after every major phase.
+- Notion MCP: also keep my "Projects Database" project page "Myndrex AI Assessment" (https://app.notion.com/p/439460e45a488140bebacb94b0052e84) updated after every major phase: tick the milestone checklist and add one short dated line to the Live Progress Log.
 - Gmail MCP (read-only): check `prabud0401@gmail.com` for the Myndrex assessment email/attachments if I ask (never send any email or message without my explicit approval).
 - Browser / Playwright MCP (if available): verify the live UI end-to-end and capture clean screenshots for the presentation.
 
@@ -36,10 +37,13 @@ YOUR EXECUTION WORKFLOW (FOLLOW `EXECUTION_PLAN.md` STRICTLY)
 - Phase 5 (Final Check): Clean local test run, final git pushes, final Notion + knowledge-repo sync.
 
 MANDATORY UPDATE RULE AFTER EVERY MAJOR PHASE (Phases 1, 2, 3, 4, and Final)
-After each phase completes, ALWAYS update all three:
+After each phase completes, ALWAYS update all four:
 1. Commit & push `prabud0401/myndrex-ai-assessment` (`main`).
 2. Pull `--rebase` and update `prabud0401/UAE-JOB` (`STATUS.md`, `ACTIVE_WORK.md`, `CHANGELOG.md`, `HANDOFF_2026-12-17.md`) and push to `main`. Never force-push.
 3. Update the Notion Myndrex AI row (https://app.notion.com/p/436460e45a4881dc84b9c9764e119e3c) with milestone progress, repo link, and next step (if Notion MCP isn't connected, give me the exact 3-line update to paste).
+4. Update the Notion Projects Database page "Myndrex AI Assessment" (https://app.notion.com/p/439460e45a488140bebacb94b0052e84): tick the phase in Milestones Checklist, append one short dated line to Live Progress Log, and refresh Milestone / Next action. Keep it simple and clean.
+
+(If Notion MCP isn't connected, give me the exact short text to paste instead.)
 
 HARD RULES
 - Never invent experience, metrics, or test results.

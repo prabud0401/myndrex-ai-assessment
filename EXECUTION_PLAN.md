@@ -41,6 +41,7 @@ git --version && gh --version && python3 --version && node -v && npm -v
 Connect or enable whichever of these are available in the AI tool you use:
 - **GitHub (`gh` CLI or GitHub MCP):** Required for committing & pushing both `prabud0401/myndrex-ai-assessment` and `prabud0401/UAE-JOB`.
 - **Notion MCP:** Required to keep your live **Job Applications Tracker** (`https://app.notion.com/p/422460e45a4881b8a880c0d5b897085f`) and the **Myndrex AI** row (`https://app.notion.com/p/436460e45a4881dc84b9c9764e119e3c`) updated at every milestone.
+  - Also keep the **Projects Database** page **Myndrex AI Assessment** (`https://app.notion.com/p/439460e45a488140bebacb94b0052e84`) updated: tick the milestone checklist and add one short dated line to its Live Progress Log.
 - **Gmail MCP (optional, read-only):** Useful for pulling the Myndrex assessment email/attachments directly when it lands (never send emails automatically).
 - **Browser / Playwright MCP (optional):** Useful for end-to-end UI testing, taking crisp screenshots for slides, and verifying the live demo.
 - **Local Mac tools:** Python 3.11+ (`venv` / `uv`), Node.js/npm, SQLite or PostgreSQL (prefer zero-friction local DB or Docker Compose if needed), QuickTime Player (record a 2-minute offline backup demo video), and Keynote / PowerPoint / Google Slides / Markdown slides.
@@ -100,14 +101,14 @@ Connect or enable whichever of these are available in the AI tool you use:
 ### Phase 5 — Final Freeze & Friday Morning Check (Fri 18 Dec, 7:30 AM – 9:30 AM Dubai)
 1. Run the app + tests one final time locally on your MacBook.
 2. Verify `git status` is clean and all commits are pushed to `prabud0401/myndrex-ai-assessment` and `prabud0401/UAE-JOB`.
-3. Confirm Notion **Myndrex AI** row has final status, repo link, and presentation summary.
+3. Confirm the Notion **Myndrex AI** tracker row and the **Myndrex AI Assessment** project page both have final status, repo link, and presentation summary.
 4. Charge MacBook to 100%, pack charger + adapter/HDMI dongle, verify the Myndrex Dubai office address and travel time so you arrive 15 minutes early (9:45 AM).
 
 ---
 
 ## 4. Milestone Sync Protocol (Run After EVERY Major Phase)
 
-Every time a major phase finishes (Phase 1, 2, 3, 4, and Final), update **all three**:
+Every time a major phase finishes (Phase 1, 2, 3, 4, and Final), update **all four** places (two repos and two Notion pages):
 
 1. **Assessment Repo (`~/work/myndrex-ai-assessment`):**
    ```bash
@@ -134,3 +135,13 @@ Every time a major phase finishes (Phase 1, 2, 3, 4, and Final), update **all th
    - Tracker URL: `https://app.notion.com/p/422460e45a4881b8a880c0d5b897085f`
    - Myndrex AI row URL: `https://app.notion.com/p/436460e45a4881dc84b9c9764e119e3c`
    - Update the Myndrex AI row's notes with: latest milestone completed, GitHub repo link (`https://github.com/prabud0401/myndrex-ai-assessment`), assessment summary, and presentation readiness.
+
+4. **Notion (`Projects Database` -> Myndrex AI Assessment):**
+   - Project page URL: `https://app.notion.com/p/439460e45a488140bebacb94b0052e84`
+   - Tick the finished phase in **Milestones Checklist**.
+   - Append **one** short line to **Live Progress Log**: `- **<date>, <time> Dubai** - Phase X done: <what>. Next: <next step>.`
+   - Update the row properties **Milestone** and **Next action**.
+   - Keep it clean: no pasted logs, no long paragraphs, no duplicate entries.
+
+**Keep Notion tidy:** the project page holds the phase-by-phase progress; the Job Applications Tracker row only needs a one-line latest status plus the project page link. Never put secrets or ID numbers in Notion.
+

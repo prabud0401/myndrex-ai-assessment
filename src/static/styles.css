@@ -107,6 +107,18 @@ code {
   color: #e2e8f0;
 }
 
+.badge-mode-live {
+  background: rgba(16, 185, 129, 0.25);
+  color: #6ee7b7;
+  border: 1px solid rgba(110, 231, 183, 0.55);
+}
+
+.badge-mode-offline {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+  border: 1px solid rgba(253, 230, 138, 0.45);
+}
+
 .topbar-actions {
   display: flex;
   gap: 10px;

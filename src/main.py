@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,10 +11,13 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from src.agent.engine import evaluate_case, get_execution_mode
+from src.agent.engine import evaluate_case, get_execution_mode, get_execution_mode_label
+from src.agent.foundry import get_foundry_config
 from src.agent.retriever import get_retriever
 from src.agent.verifier import CitationVerificationError
-from src.db import get_connection
+from src.azure_services.blob import is_blob_configured, sync_policies_and_audit_snapshot
+from src.azure_services.telemetry import init_telemetry, is_app_insights_configured
+from src.db import get_connection, get_database_backend
 from src.erp.approvals import (
     DuplicateApprovalDecisionError,
     decide_proposal,
@@ -31,10 +35,36 @@ from src.seed import reseed_clean, seed_if_empty
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
+def _azure_runtime_status() -> dict[str, Any]:
+    fcfg = get_foundry_config()
+    mode = get_execution_mode()
+    return {
+        "agent_mode": mode,
+        "agent_mode_label": get_execution_mode_label(mode),
+        "foundry_deployment": fcfg.deployment if fcfg else None,
+        "database_backend": get_database_backend(),
+        "region": os.environ.get("AZURE_REGION", "uaenorth" if fcfg else "local"),
+        "azure_services": {
+            "ai_foundry": fcfg is not None,
+            "postgresql": get_database_backend() == "postgresql",
+            "blob_storage": is_blob_configured(),
+            "app_insights": is_app_insights_configured(),
+            "key_vault": bool(os.environ.get("AZURE_KEY_VAULT_NAME", "").strip()),
+        },
+    }
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    init_telemetry()
     seed_if_empty()
     get_retriever()
+    if is_blob_configured():
+        with get_connection() as conn:
+            sync_policies_and_audit_snapshot(
+                audit_events=list_audit_events(conn, limit=200),
+                audit_integrity=verify_audit_chain(conn),
+            )
     yield
 
 
@@ -66,15 +96,16 @@ def health_check() -> dict[str, Any]:
     with get_connection() as conn:
         audit_check = verify_audit_chain(conn)
         cases_cnt = conn.execute("SELECT COUNT(*) AS cnt FROM erp_cases").fetchone()["cnt"]
+    runtime = _azure_runtime_status()
     return {
         "status": "ok",
         "service": "myndrex-opspilot-erp",
-        "agent_mode": get_execution_mode(),
         "synthetic_data_only": True,
         "policy_documents_indexed": len(vault.documents),
         "policy_clauses_indexed": len(vault.clauses),
         "cases_count": cases_cnt,
         "audit_chain_valid": audit_check["valid"],
+        **runtime,
     }
 
 
@@ -84,8 +115,16 @@ def get_dashboard() -> dict[str, Any]:
         metrics = compute_dashboard_metrics(conn)
         audit_check = verify_audit_chain(conn)
     metrics["audit_integrity"] = audit_check
-    metrics["agent_mode"] = get_execution_mode()
+    metrics.update(_azure_runtime_status())
     return metrics
+
+
+@app.post("/api/azure/sync-blob")
+def sync_blob_endpoint() -> dict[str, Any]:
+    with get_connection() as conn:
+        events = list_audit_events(conn, limit=500)
+        integrity = verify_audit_chain(conn)
+    return sync_policies_and_audit_snapshot(audit_events=events, audit_integrity=integrity)
 
 
 @app.get("/api/policies")

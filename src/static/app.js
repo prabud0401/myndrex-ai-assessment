@@ -61,7 +61,22 @@ function switchTab(tabName) {
 
 async function refreshDashboard() {
   const dash = await api("/api/dashboard");
-  document.getElementById("mode-pill").textContent = dash.agent_mode;
+  const modePill = document.getElementById("mode-pill");
+  const isLive = dash.agent_mode === "azure_ai_foundry_live";
+  modePill.textContent = isLive
+    ? `Azure AI Foundry Live${dash.foundry_deployment ? ` (${dash.foundry_deployment})` : ""}`
+    : "Offline Deterministic Fallback";
+  modePill.className = `badge-mode ${isLive ? "badge-mode-live" : "badge-mode-offline"}`;
+
+  const dbPill = document.getElementById("db-pill");
+  if (dbPill) {
+    dbPill.textContent = dash.database_backend === "postgresql" ? "Azure PostgreSQL (UAE North)" : "SQLite Local";
+  }
+  const regionPill = document.getElementById("region-pill");
+  if (regionPill && dash.azure_services) {
+    const activeCount = Object.values(dash.azure_services).filter(Boolean).length;
+    regionPill.textContent = activeCount > 0 ? `AZURE UAE NORTH (${activeCount} SERVICES LIVE)` : "UAE SYNTHETIC ERP";
+  }
 
   const fn = dash.four_numbers;
   const t = fn.time_per_case;

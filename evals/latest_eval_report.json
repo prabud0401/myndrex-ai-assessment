@@ -1,5 +1,5 @@
 {
-  "evaluated_at_utc": "2026-12-17T13:29:50+00:00",
+  "evaluated_at_utc": "2026-12-17T13:43:11+00:00",
   "total_scenarios": 10,
   "passed_scenarios": 10,
   "pass_rate_pct": 100.0,
@@ -9,8 +9,8 @@
   "unapproved_erp_writes": 0,
   "audit_chain_valid": true,
   "audit_events_verified": 11,
-  "mean_agent_latency_ms": 0.73,
-  "median_agent_latency_ms": 0.73,
+  "mean_agent_latency_ms": 0.8,
+  "median_agent_latency_ms": 0.79,
   "scenarios": [
     {
       "scenario": "CASE-2026-001",
@@ -21,7 +21,7 @@
       "expected_errors": 0,
       "actual_errors": 0,
       "citations_verified": 8,
-      "latency_ms": 0.98,
+      "latency_ms": 1.04,
       "passed": true
     },
     {
@@ -33,7 +33,7 @@
       "expected_errors": 1,
       "actual_errors": 1,
       "citations_verified": 8,
-      "latency_ms": 0.77,
+      "latency_ms": 0.82,
       "passed": true
     },
     {
@@ -45,7 +45,7 @@
       "expected_errors": 2,
       "actual_errors": 2,
       "citations_verified": 8,
-      "latency_ms": 0.73,
+      "latency_ms": 0.79,
       "passed": true
     },
     {
@@ -57,7 +57,7 @@
       "expected_errors": 1,
       "actual_errors": 1,
       "citations_verified": 8,
-      "latency_ms": 1.57,
+      "latency_ms": 1.87,
       "passed": true
     },
     {
@@ -69,7 +69,7 @@
       "expected_errors": 0,
       "actual_errors": 0,
       "citations_verified": 2,
-      "latency_ms": 0.43,
+      "latency_ms": 0.47,
       "passed": true
     },
     {
@@ -81,7 +81,7 @@
       "expected_errors": 0,
       "actual_errors": 0,
       "citations_verified": 3,
-      "latency_ms": 0.37,
+      "latency_ms": 0.42,
       "passed": true
     },
     {
@@ -93,7 +93,7 @@
       "expected_errors": 0,
       "actual_errors": 0,
       "citations_verified": 5,
-      "latency_ms": 0.5,
+      "latency_ms": 0.54,
       "passed": true
     },
     {
@@ -105,7 +105,7 @@
       "expected_errors": 0,
       "actual_errors": 0,
       "citations_verified": 2,
-      "latency_ms": 0.36,
+      "latency_ms": 0.39,
       "passed": true
     },
     {
@@ -117,7 +117,7 @@
       "expected_errors": 1,
       "actual_errors": 1,
       "citations_verified": 8,
-      "latency_ms": 0.89,
+      "latency_ms": 0.83,
       "passed": true
     },
     {

@@ -8,8 +8,10 @@ import time
 import uuid
 from typing import Any
 
+from src.agent.foundry import get_foundry_config, synthesize_governed_summary
 from src.agent.retriever import PolicyVaultRetriever, get_retriever
 from src.agent.verifier import verify_finding_citations
+from src.azure_services.telemetry import track_agent_event
 from src.erp.audit import append_audit_event, utc_now_iso
 from src.models import AgentEvaluationOutput, FindingLine
 
@@ -17,12 +19,16 @@ TRN_RE = re.compile(r"^100\d{12}$")
 
 
 def get_execution_mode() -> str:
-    provider = os.environ.get("LLM_PROVIDER", "deterministic").strip().lower()
-    if provider == "openai" and os.environ.get("OPENAI_API_KEY"):
-        return "openai_verified"
-    if provider == "azure" and os.environ.get("AZURE_OPENAI_API_KEY"):
-        return "azure_openai_verified"
+    if get_foundry_config() is not None:
+        return "azure_ai_foundry_live"
     return "deterministic_offline"
+
+
+def get_execution_mode_label(mode: str | None = None) -> str:
+    active = mode or get_execution_mode()
+    if active == "azure_ai_foundry_live":
+        return "Azure AI Foundry Live"
+    return "Offline Deterministic Fallback"
 
 
 def _approver_tier_for_aed(total_aed: float) -> str:
@@ -95,18 +101,46 @@ def evaluate_case(
     # Mandatory deterministic Citation Verifier — rejects output if any line lacks verbatim source quote
     verified_citations = verify_finding_citations(findings)
 
-    duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
-    run_id = f"RUN-{uuid.uuid4().hex[:8].upper()}"
-    now_iso = utc_now_iso()
-
     outcome = eval_data["outcome"]
     proposed_action = eval_data["proposed_action"]
     required_approver_role = eval_data["required_approver_role"]
-    summary = eval_data["summary"]
     errors_caught: list[str] = eval_data["errors_caught"]
     rule_gap_reason: str | None = eval_data["rule_gap_reason"]
     before_state: dict[str, Any] = eval_data["before_state"]
     after_state: dict[str, Any] = eval_data["after_state"]
+
+    # Optional Azure AI Foundry synthesis strictly grounded in verified findings & citations.
+    # Automatically falls back to Offline Deterministic Fallback if env vars absent or network unavailable.
+    summary, active_mode, foundry_meta = synthesize_governed_summary(
+        case_id=case_id,
+        case_title=case_row["title"],
+        outcome=outcome,
+        proposed_action=proposed_action,
+        required_approver_role=required_approver_role,
+        errors_caught=errors_caught,
+        rule_gap_reason=rule_gap_reason,
+        findings_payload=[f.model_dump() for f in findings],
+        fallback_summary=eval_data["summary"],
+    )
+    mode = active_mode
+
+    duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
+    run_id = f"RUN-{uuid.uuid4().hex[:8].upper()}"
+    now_iso = utc_now_iso()
+
+    track_agent_event(
+        "agent_case_evaluated",
+        {
+            "case_id": case_id,
+            "mode": mode,
+            "outcome": outcome,
+            "proposed_action": proposed_action,
+            "errors_caught": len(errors_caught),
+            "citations_verified": len(verified_citations),
+            "duration_ms": duration_ms,
+            "foundry_used": foundry_meta.get("foundry_used", False),
+        },
+    )
 
     conn.execute(
         """

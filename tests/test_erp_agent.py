@@ -298,3 +298,24 @@ def test_custom_case_submission_and_evaluation(client: TestClient):
     assert ev["outcome"] == "PROPOSAL_READY"
     assert ev["proposed_action"] == "APPROVE_HR_REIMBURSEMENT"
     assert ev["errors_caught"] == []
+
+
+def test_foundry_automatic_offline_fallback_on_unreachable_endpoint(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("AZURE_AI_FOUNDRY_ENDPOINT", "http://127.0.0.1:1")
+    monkeypatch.setenv("AZURE_AI_FOUNDRY_API_KEY", "synthetic-test-key")
+    monkeypatch.setenv("AZURE_AI_FOUNDRY_DEPLOYMENT", "gpt-4o-mini")
+
+    health = client.get("/api/health").json()
+    assert health["agent_mode"] == "azure_ai_foundry_live"
+    assert health["agent_mode_label"] == "Azure AI Foundry Live"
+
+    # When Foundry endpoint is unreachable, engine automatically falls back to deterministic_offline
+    # while still verifying all disk citations and creating the approval proposal cleanly.
+    ev = client.post("/api/cases/CASE-2026-001/evaluate")
+    assert ev.status_code == 200
+    body = ev.json()
+    assert body["mode"] == "deterministic_offline"
+    assert body["outcome"] == "PROPOSAL_READY"
+    assert len(body["citations"]) >= 6

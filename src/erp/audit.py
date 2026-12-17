@@ -87,7 +87,7 @@ def append_audit_event(
         prev_hash=prev_hash,
     )
 
-    cursor = conn.execute(
+    row = conn.execute(
         """
         INSERT INTO audit_events (
             event_id, timestamp, actor, actor_role, event_type,
@@ -95,6 +95,7 @@ def append_audit_event(
             records_read_json, citations_json, payload_json,
             prev_hash, entry_hash
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        RETURNING seq
         """,
         (
             event_id,
@@ -111,9 +112,9 @@ def append_audit_event(
             prev_hash,
             entry_hash,
         ),
-    )
+    ).fetchone()
     return {
-        "seq": cursor.lastrowid,
+        "seq": row["seq"],
         "event_id": event_id,
         "timestamp": ts,
         "actor": actor,

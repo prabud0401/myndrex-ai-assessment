@@ -2,6 +2,7 @@
 
 **Candidate:** Prabudeva Udayasooriyan · BSc (Hons) Computer Science · Dubai, UAE  
 **Target Role:** ERP Software Engineer — Myndrex Artificial Intelligence Developing Services (`myndrex.ai`)  
+**Live Azure UAE North Demo (HTTPS):** https://ca-myndrex-opspilot.icyriver-448f5878.uaenorth.azurecontainerapps.io  
 **Links:** [Portfolio](https://prabud0401.github.io/) · [GitHub](https://github.com/prabud0401) · [LinkedIn](https://www.linkedin.com/in/prabudeva-udayasooriyan-1484b7263)
 
 > **"The agents work. Your people lead."**  
@@ -64,13 +65,13 @@ uv run --python 3.12 python evals/run_evals.py
 
 | Check / Metric | Measured Result |
 |---|---|
-| Automated Unit & API Integration Tests (`pytest`) | **16 / 16 passed (100%)** in `0.63s` |
+| Automated Unit & API Integration Tests (`pytest`) | **17 / 17 passed (100%)** in `0.74s` |
 | AI Governance Evaluation Scenarios (`evals/run_evals.py`) | **10 / 10 passed (100.0%)** |
 | Line-Level Citation Verifiability (Disk Span Check) | **42 / 42 finding lines (100.0%)** |
 | Adversarial Hallucination Quote Injection | **Blocked (`CitationVerificationError`)** |
 | Unapproved ERP Ledger / PO Writes | **0 / 10 (Target: 0)** |
-| SHA-256 Audit Chain Integrity & SQLite Immutability Triggers | **Valid (`11 events verified`, UPDATE/DELETE blocked)** |
-| Agent Evaluation Latency (Offline Deterministic Mode) | **Mean `0.73 ms` · Median `0.73 ms`** |
+| SHA-256 Audit Chain Integrity & Immutability Triggers | **Valid (SQLite + Azure PostgreSQL `BEFORE UPDATE/DELETE` triggers)** |
+| Live Azure UAE North Deployment (`rg-myndrex-opspilot-uaenorth`) | **5 / 5 Active:** AI Foundry (`gpt-4.1-mini`), Container Apps (HTTPS), PostgreSQL Flexible Server (B1ms), Key Vault (Managed Identity), Blob Storage + App Insights |
 
 ---
 

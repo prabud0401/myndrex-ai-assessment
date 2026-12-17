@@ -1,7 +1,8 @@
 # Live Demo Script & Q&A Playbook — MYNDREX OpsPilot
 
 **Target Timing:** 10 minutes total (3.5 min slides + 6 min live demo + 0.5 min close), followed by 5–10 min Q&A.  
-**Live App URL:** `http://127.0.0.1:8000` (started via `./run.sh` — works 100% offline with zero Wi-Fi dependency).  
+**Live Azure UAE North HTTPS URL (Primary):** `https://ca-myndrex-opspilot.icyriver-448f5878.uaenorth.azurecontainerapps.io` (Azure Container Apps + Azure AI Foundry `gpt-4.1-mini` + Azure PostgreSQL Flexible Server + Key Vault Managed Identity + Blob Storage + App Insights — all in `uaenorth`, Dubai).  
+**Zero-Wi-Fi Local Fallback URL:** `http://127.0.0.1:8000` (started via `./run.sh` — switches automatically to `Offline Deterministic Fallback` on SQLite).  
 **Slide Deck:** Open `presentation/MYNDREX_OpsPilot_Deck.html` in Chrome/Safari full screen (arrow keys navigate; Print -> Save as PDF for backup).
 
 ---

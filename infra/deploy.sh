@@ -83,7 +83,7 @@ if az postgres flexible-server create \
   --admin-user "${PG_ADMIN}" --admin-password "${PG_PASS}" \
   --sku-name Standard_B1ms --tier Burstable --storage-size 32 \
   --version 16 --public-access 0.0.0.0 --yes -o none; then
-  az postgres flexible-server db create -g "${RG}" -s "${PG_NAME}" -d myndrex_erp -o none
+  az postgres flexible-server db create -g "${RG}" -s "${PG_NAME}" --name myndrex_erp -o none
   PG_HOST="${PG_NAME}.postgres.database.azure.com"
   DATABASE_URL_VAL="postgresql://${PG_ADMIN}:${PG_PASS}@${PG_HOST}:5432/myndrex_erp?sslmode=require"
   echo "PostgreSQL Flexible Server provisioned: ${PG_HOST}"
@@ -92,15 +92,27 @@ else
 fi
 
 echo "=== 8. Storing Secrets in Azure Key Vault (${KV_NAME}) ==="
-sleep 10
+set_kv_secret() {
+  local sname="$1"
+  local sval="$2"
+  for attempt in 1 2 3 4 5; do
+    if az keyvault secret set --vault-name "${KV_NAME}" --name "${sname}" --value "${sval}" -o none 2>/dev/null; then
+      return 0
+    fi
+    echo "Waiting for Key Vault RBAC propagation (attempt ${attempt}/5)..."
+    sleep 10
+  done
+  az keyvault secret set --vault-name "${KV_NAME}" --name "${sname}" --value "${sval}" -o none
+}
+
 if [ -n "${AZURE_AI_FOUNDRY_API_KEY:-}" ]; then
-  az keyvault secret set --vault-name "${KV_NAME}" --name "azure-ai-foundry-api-key" --value "${AZURE_AI_FOUNDRY_API_KEY}" -o none
+  set_kv_secret "azure-ai-foundry-api-key" "${AZURE_AI_FOUNDRY_API_KEY}"
 fi
 if [ -n "${DATABASE_URL_VAL}" ]; then
-  az keyvault secret set --vault-name "${KV_NAME}" --name "database-url" --value "${DATABASE_URL_VAL}" -o none
+  set_kv_secret "database-url" "${DATABASE_URL_VAL}"
 fi
-az keyvault secret set --vault-name "${KV_NAME}" --name "storage-connection-string" --value "${ST_CONN}" -o none
-az keyvault secret set --vault-name "${KV_NAME}" --name "appinsights-connection-string" --value "${APPINSIGHTS_CONN}" -o none
+set_kv_secret "storage-connection-string" "${ST_CONN}"
+set_kv_secret "appinsights-connection-string" "${APPINSIGHTS_CONN}"
 
 echo "=== 9. Deploying Azure Container App (${CA_NAME}) on HTTPS ==="
 az extension add --name containerapp --upgrade -y -o none 2>/dev/null || true
